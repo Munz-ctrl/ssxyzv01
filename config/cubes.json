@@ -53,6 +53,8 @@
   },
   "agent": {
     "model": "claude-haiku-5-5",
+    "models_note": "Optional per-agent overrides: sorter, memory, missions, locator. Missing ones use model.",
+    "models": {},
     "context_dumps": 20
   },
   "levels": {
