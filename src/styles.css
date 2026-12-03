@@ -51,7 +51,7 @@ textarea {
 
 .debug-cam {
   position: absolute;
-  top: calc(108px + env(safe-area-inset-top));
+  top: calc(124px + env(safe-area-inset-top));
   left: calc(var(--pad) + env(safe-area-inset-left));
   z-index: 4;
   color: var(--dim);
@@ -345,7 +345,7 @@ input {
 
 .sheet {
   position: absolute;
-  top: calc(96px + env(safe-area-inset-top));
+  top: calc(108px + env(safe-area-inset-top));
   bottom: calc(56px + env(safe-area-inset-bottom));
   left: var(--pad);
   right: var(--pad);
@@ -460,11 +460,14 @@ h2 {
 
   .sheet {
     display: block;
+    top: calc(48px + env(safe-area-inset-top));
   }
 
-  .panel .close {
-    display: none;
+  .plus,
+  .review {
+    left: 29%;
   }
+
 }
 
 @media (orientation: portrait) {
@@ -640,4 +643,224 @@ h2 {
 .bar,
 .plus {
   text-shadow: 0 0 3px rgba(255, 255, 255, 0.75), 0 0 1px rgba(255, 255, 255, 0.9);
+}
+
+/* shell and navigation (brief 03a) */
+
+.corner-icons {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+  pointer-events: auto;
+}
+
+.icon {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ink);
+  background: rgba(255, 255, 255, 0.35);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  text-shadow: none;
+}
+
+.icon.on {
+  background: var(--ink);
+  color: #fff;
+}
+
+.popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(300px, calc(100vw - 2 * var(--pad)));
+  z-index: 4;
+  padding: 6px 12px 8px;
+  background: var(--paper);
+  border: 1px solid #fff;
+  text-shadow: none;
+  pointer-events: auto;
+}
+
+.pop-head,
+.pop-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.popover .empty {
+  margin: 2px 0 6px;
+}
+
+.nav-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.nav-menu {
+  display: none;
+}
+
+@media (orientation: landscape) {
+  .nav-links {
+    flex-direction: row;
+    gap: 12px;
+  }
+}
+
+.nav-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 4px 10px;
+  background: var(--paper);
+  border: 1px solid #fff;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+/* the corner text's first line is long: on phone portrait the links sit behind the menu icon */
+@media (orientation: portrait) and (max-width: 559px) {
+  .nav-links {
+    display: none;
+  }
+
+  .nav-menu {
+    display: inline-flex;
+  }
+
+  /* level with the short second line, so the long first line never runs into it */
+  .tabs {
+    top: calc(var(--pad) + 22px + env(safe-area-inset-top));
+  }
+}
+
+@media (orientation: portrait) and (min-width: 560px) {
+  .nav-list {
+    display: none;
+  }
+}
+
+.panel .panel-head {
+  justify-content: flex-end;
+}
+
+.soon {
+  font-size: 11px;
+}
+
+/* receipt overlay: count-up over the room, tap to dismiss */
+.overlay {
+  position: absolute;
+  left: 50%;
+  top: 15%;
+  transform: translateX(-50%);
+  z-index: 4;
+  width: max-content;
+  min-width: 170px;
+  max-width: min(340px, calc(100vw - 2 * var(--pad)));
+  padding: 10px 16px 12px;
+  background: var(--paper);
+  border: 1px solid #fff;
+  text-align: center;
+  cursor: pointer;
+  animation: overlay-in 0.25s ease-out;
+}
+
+.overlay-cubes {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.overlay-line {
+  animation: line-in 0.3s ease both;
+}
+
+@keyframes line-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.overlay.spam {
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  font-size: 26px;
+  font-weight: 700;
+  text-shadow: 0 0 3px rgba(255, 255, 255, 0.75);
+}
+
+.overlay.risk {
+  width: min(360px, calc(100% - 2 * var(--pad)));
+  text-align: left;
+  cursor: default;
+}
+
+.overlay.risk p {
+  margin: 0 0 6px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+@media (orientation: landscape) {
+  .overlay {
+    left: 29%;
+    top: 20%;
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+    margin-top: 8px;
+  }
+  to {
+    opacity: 1;
+    margin-top: 0;
+  }
+}
+
+/* the ring that fills while holding the room to enter edit mode */
+.hold-ring {
+  position: absolute;
+  z-index: 5;
+  width: 64px;
+  height: 64px;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  pointer-events: none;
+  overflow: visible;
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.9));
+}
+
+.hold-ring circle {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: hold-fill linear forwards;
+}
+
+@keyframes hold-fill {
+  to {
+    stroke-dashoffset: 0;
+  }
 }

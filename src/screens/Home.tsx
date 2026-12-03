@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import nudgeConfig from '../../config/nudges.json';
-import type { ReceiptLine } from '../../shared/receipt';
-import { Receipt } from '../components/Receipt';
-import { sendDump, type Game } from '../lib/data';
+import { sendDump, type ApiResult } from '../lib/data';
 
 const NUDGE_MS = 4000;
 const FADE_MS = 400;
@@ -16,11 +14,12 @@ function shuffled(list: string[]): string[] {
   return out;
 }
 
+// The input panel (brief 03a): text box, [ mic ], [ pic ] and send. No header, no receipt inside:
+// after a send the panel closes and the receipt overlay plays on the home screen.
 interface Props {
-  game: Game;
-  refresh: (keepShown?: boolean) => Promise<void>;
-  addCubes: (n: number) => void;
-  settle: () => void;
+  open: boolean;
+  onClose: () => void;
+  onSent: (result: ApiResult) => void;
 }
 
 interface Recognition {
@@ -42,7 +41,7 @@ const SpeechRecognitionCtor = (
 // An unsent dump survives a reload or an expired session.
 const DRAFT_KEY = 'ssx-v0-draft';
 
-function readDraft(): string {
+export function readDraft(): string {
   try {
     return localStorage.getItem(DRAFT_KEY) ?? '';
   } catch {
@@ -50,13 +49,11 @@ function readDraft(): string {
   }
 }
 
-export function Home({ game, refresh, addCubes, settle }: Props) {
+export function Home({ open, onClose, onSent }: Props) {
   const [text, setText] = useState(readDraft);
-  const [open, setOpen] = useState(() => !!text);
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState('');
-  const [fresh, setFresh] = useState<ReceiptLine[] | null>(null);
   const [nudges] = useState(() => shuffled(nudgeConfig.nudges));
   const [nudge, setNudge] = useState(0);
   const [faded, setFaded] = useState(false);
@@ -66,6 +63,12 @@ export function Home({ game, refresh, addCubes, settle }: Props) {
   const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => () => recognition.current?.stop(), []);
+
+  useEffect(() => {
+    if (!open) return recognition.current?.stop();
+    const t = setTimeout(() => box.current?.focus(), 0);
+    return () => clearTimeout(t);
+  }, [open]);
 
   // Rotate the filler questions while the box is open, empty and not focused.
   const rotating = open && !focused && !text && nudges.length > 1;
@@ -126,10 +129,9 @@ export function Home({ game, refresh, addCubes, settle }: Props) {
     setError('');
     try {
       const result = await sendDump(dump, spoke.current ? 'voice' : 'text');
-      setFresh(result.receipt);
       setText('');
       spoke.current = false;
-      await refresh(true);
+      onSent(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'something broke. try again.');
     } finally {
@@ -137,57 +139,48 @@ export function Home({ game, refresh, addCubes, settle }: Props) {
     }
   }
 
-  function plus() {
-    setOpen(true);
-    setTimeout(() => box.current?.focus(), 0);
-  }
-
-  const lines = fresh ?? game.history[0]?.receipt ?? null;
+  if (!open) return null;
 
   return (
-    <div className="home">
-      <button className={`plus ${open ? 'hidden-portrait' : ''}`} onClick={plus} aria-label="new dump">
-        [ + ]
-      </button>
-
-      <section className={`panel ${open ? 'open' : ''}`}>
-        <div className="panel-head">
-          <span>dump anything</span>
-          <button className="link close" onClick={() => setOpen(false)}>
-            [ x ]
+    <section className="panel open">
+      <div className="panel-head">
+        <button className="link close" onClick={onClose} aria-label="close">
+          [ x ]
+        </button>
+      </div>
+      <div className="field">
+        <textarea
+          ref={box}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          aria-label="input"
+          rows={5}
+          maxLength={20000}
+          disabled={sending}
+        />
+        {!text && nudges.length > 0 && (
+          <span className={`nudge ${faded ? 'faded' : ''}`} aria-hidden="true">
+            {nudges[nudge]}
+          </span>
+        )}
+      </div>
+      <div className="row">
+        {SpeechRecognitionCtor && (
+          <button className="btn" onClick={toggleMic} disabled={sending}>
+            {listening ? '[ stop ]' : '[ mic ]'}
           </button>
-        </div>
-        <div className="field">
-          <textarea
-            ref={box}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            aria-label="dump anything"
-            rows={5}
-            maxLength={20000}
-            disabled={sending}
-          />
-          {!text && nudges.length > 0 && (
-            <span className={`nudge ${faded ? 'faded' : ''}`} aria-hidden="true">
-              {nudges[nudge]}
-            </span>
-          )}
-        </div>
-        <div className="row">
-          {SpeechRecognitionCtor && (
-            <button className="btn" onClick={toggleMic} disabled={sending}>
-              {listening ? '[ stop ]' : '[ mic ]'}
-            </button>
-          )}
-          <button className="btn send" onClick={() => void send()} disabled={sending || !text.trim()}>
-            {sending ? '[ ... ]' : '[ send ]'}
-          </button>
-        </div>
-        {error && <p className="error">{error}</p>}
-        {lines && <Receipt key={fresh ? 'fresh' : 'last'} lines={lines} animate={!!fresh} onCubes={addCubes} onDone={settle} />}
-      </section>
-    </div>
+        )}
+        {/* /api/dump takes text only for now: the photo path comes later */}
+        <button className="btn" disabled title="soon">
+          [ pic ] <span className="soon">soon</span>
+        </button>
+        <button className="btn send" onClick={() => void send()} disabled={sending || !text.trim()}>
+          {sending ? '[ ... ]' : '[ send ]'}
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+    </section>
   );
 }

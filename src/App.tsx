@@ -1,13 +1,17 @@
 import type { User } from '@supabase/supabase-js';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import cubeRules from '../config/cubes.json';
 import { VERSION_LINE } from './config';
 import { levelFor } from '../shared/level';
 import { applyWallOps, setTexture, type Edge, type Room, type SurfaceTarget, type WallOp } from '../shared/room';
+import { AvatarMaker } from './components/AvatarMaker';
+import { CornerMenu, type Corner } from './components/CornerMenu';
+import { Nav, type Window } from './components/Nav';
+import { RewardOverlay, rewardFrom, type Reward } from './components/RewardOverlay';
 import { RoomEditor, type Selection, type SurfaceChoice } from './components/RoomEditor';
 import {
   avatarStatus,
-  coordsFor,
+  type ApiResult,
   describeSurface,
   discardAvatar,
   editWalls,
@@ -20,26 +24,35 @@ import {
   textureUrls,
   type Game,
 } from './lib/data';
-import { fill, installTapSound } from './lib/sfx';
+import { installTapSound, levelUp } from './lib/sfx';
 import { supabase } from './lib/supabase';
 import { Auth } from './screens/Auth';
 import { History } from './screens/History';
+import { Home, readDraft } from './screens/Home';
+import { Memory } from './screens/Memory';
+import { MissionCenter } from './screens/MissionCenter';
 import { Reset } from './screens/Reset';
-import { Home } from './screens/Home';
-import { Vault } from './screens/Vault';
 import { ROOM_RULES, type ScenePick } from './scene/camera';
 
 // three.js is a big chunk: load it after the first paint so sign in stays fast
 const Scene = lazy(() => import('./scene/Scene'));
 
-type Tab = 'home' | 'vault' | 'history';
-const TABS: Tab[] = ['home', 'vault', 'history'];
+// What the window slot shows. 'default' = nothing in portrait, the mission center in landscape.
+type Panel = Window | 'avatar' | 'default' | null;
 const POLL_MS = 3000;
 const NOTE_MS = 4000;
 const GRID_KEY = 'ssx-v0-grid';
 
 const sameEdge = (a: Edge, b: Edge) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 const message = (err: unknown) => (err instanceof Error ? err.message : 'something broke. try again.');
+
+const LANDSCAPE = '(orientation: landscape)';
+const subscribeLandscape = (cb: () => void) => {
+  const m = window.matchMedia(LANDSCAPE);
+  m.addEventListener('change', cb);
+  return () => m.removeEventListener('change', cb);
+};
+const isLandscape = () => window.matchMedia(LANDSCAPE).matches;
 
 function readGrid(): boolean {
   try {
@@ -53,12 +66,18 @@ export function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [game, setGame] = useState<Game | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<Tab>('home');
-  const [shownWallet, setShownWallet] = useState(0);
+  const [panel, setPanel] = useState<Panel>('default');
+  const [inputOpen, setInputOpen] = useState(() => !!readDraft());
+  const [corner, setCorner] = useState<Corner | null>(null);
+  const landscape = useSyncExternalStore(subscribeLandscape, isLandscape);
+  // the cube count and level bar as shown: they lag the truth while the overlay counts up
+  const [shown, setShown] = useState({ wallet: 0, lifetime: 0 });
+  const [reward, setReward] = useState<Reward | null>(null);
+  const rewardKey = useRef(0);
+  const counting = useRef(false);
   const [notice, setNotice] = useState('');
   const [resetting, setResetting] = useState(() => window.location.pathname === '/reset');
-  const ticking = useRef(0);
-  const truth = useRef(0);
+  const truth = useRef({ wallet: 0, lifetime: 0 });
   const signedIn = useRef(false);
   const leaving = useRef(false);
   const [avatarJob, setAvatarJob] = useState<string | null>(null);
@@ -79,17 +98,6 @@ export function App() {
 
   useEffect(() => installTapSound(), []);
 
-  // the level bar fills when lifetime cubes go up
-  const lastLifetime = useRef<number | null>(null);
-  useEffect(() => {
-    if (!game) {
-      lastLifetime.current = null;
-      return;
-    }
-    if (lastLifetime.current !== null && game.lifetime > lastLifetime.current) fill();
-    lastLifetime.current = game.lifetime;
-  }, [game]);
-
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       const next = session?.user ?? null;
@@ -98,7 +106,11 @@ export function App() {
       if (next) setNotice('');
       signedIn.current = !!next;
       leaving.current = false;
-      if (event === 'SIGNED_OUT') setTab('home');
+      if (event === 'SIGNED_OUT') {
+        setPanel('default');
+        setCorner(null);
+        setReward(null);
+      }
       if (event === 'PASSWORD_RECOVERY') setResetting(true);
       setUser((prev) => (prev && next && prev.id === next.id ? prev : next));
     });
@@ -111,15 +123,15 @@ export function App() {
     void supabase.auth.signOut({ scope: 'local' });
   }, []);
 
-  // keepShown: a receipt is about to tick the visible total up itself
-  const refresh = useCallback(async (keepShown = false) => {
+  // While the overlay counts up, the shown totals are left to it; it snaps to the truth when it ends.
+  const refresh = useCallback(async () => {
     if (!user) return;
     try {
       const next = await loadGame(user);
       setGame(next);
       setError('');
-      truth.current = next.wallet;
-      if (!keepShown) setShownWallet(next.wallet);
+      truth.current = { wallet: next.wallet, lifetime: next.lifetime };
+      if (!counting.current) setShown(truth.current);
     } catch {
       setError('could not load. check your connection.');
     }
@@ -295,7 +307,7 @@ export function App() {
     setAvatarNote('');
     setMaking(false);
     setAvatarJob(jobId);
-    setTab('home');
+    setPanel('default');
   }, []);
 
   // keep, or put the old one back and open the maker again
@@ -306,10 +318,7 @@ export function App() {
     try {
       await (keep ? keepAvatar(avatar.id) : discardAvatar(avatar.id));
       await refresh();
-      if (!keep) {
-        setMaking(true);
-        setTab('vault');
-      }
+      if (!keep) openAvatarMaker();
     } catch (err) {
       setAvatarNote(err instanceof Error ? err.message : 'something broke. try again.');
     } finally {
@@ -317,24 +326,71 @@ export function App() {
     }
   }
 
-  // Count the cube total up one by one while a receipt prints.
-  const addCubes = useCallback((n: number) => {
-    ticking.current += n;
-    const timer = setInterval(() => {
-      if (ticking.current <= 0) return clearInterval(timer);
-      ticking.current -= 1;
-      setShownWallet((w) => w + 1);
-    }, 45);
+  // The receipt overlay: shown totals start from where they are and count up with it.
+  const showReward = useCallback(
+    (result: ApiResult) => {
+      counting.current = true;
+      setReward(rewardFrom(result, ++rewardKey.current));
+      void refresh();
+    },
+    [refresh],
+  );
+
+  const tickReward = useCallback((n: number) => {
+    setShown((s) => {
+      const thresholds = cubeRules.levels.thresholds;
+      if (levelFor(s.lifetime + n, thresholds).level > levelFor(s.lifetime, thresholds).level) levelUp();
+      return { wallet: s.wallet + n, lifetime: s.lifetime + n };
+    });
   }, []);
 
-  // After a receipt finishes, snap the visible total to the real one.
-  const settle = useCallback(() => {
-    const timer = setInterval(() => {
-      if (ticking.current > 0) return;
-      clearInterval(timer);
-      setShownWallet(truth.current);
-    }, 100);
+  const closeReward = useCallback(() => {
+    counting.current = false;
+    setReward(null);
+    setShown(truth.current);
   }, []);
+
+  function openAvatarMaker() {
+    setMaking(true);
+    setCorner(null);
+    setInputOpen(false);
+    setPanel('avatar');
+  }
+
+  function toggleWindow(w: Window) {
+    setCorner(null);
+    setInputOpen(false);
+    setPanel((p) => {
+      const current = p === 'default' ? (landscape ? 'missions' : null) : p;
+      return current === w ? null : w;
+    });
+  }
+
+  function openInput() {
+    setCorner(null);
+    setPanel('default');
+    setInputOpen(true);
+  }
+
+  // closing input brings the default back: the room in portrait, the mission center in landscape
+  function closeInput() {
+    setInputOpen(false);
+    setPanel('default');
+  }
+
+  function sent(result: ApiResult) {
+    closeInput();
+    showReward(result);
+  }
+
+  function enterEdit() {
+    setCorner(null);
+    setInputOpen(false);
+    setReward(null);
+    counting.current = false;
+    setShown(truth.current);
+    setEditing(true);
+  }
 
   const leaveReset = useCallback(() => {
     window.history.replaceState(null, '', '/');
@@ -357,11 +413,15 @@ export function App() {
     );
   }
 
-  const [x, y] = coordsFor(user.id);
-  const { level, progress } = levelFor(game?.lifetime ?? 0, cubeRules.levels.thresholds);
-
+  const { level, progress } = levelFor(shown.lifetime, cubeRules.levels.thresholds);
   const avatar = game?.avatar ?? null;
   const unreviewed = !!avatar && !avatar.approved && !avatarJob;
+  const name = game?.handle ?? (user.email ?? '').split('@')[0].toLowerCase();
+
+  // one window slot: input wins it, then the open window (landscape defaults to the mission center)
+  const slot: Panel = editing ? null : inputOpen ? null : panel === 'default' ? (landscape ? 'missions' : null) : panel;
+  const plusShown = !editing && !inputOpen && (landscape || !slot);
+  const avatarSheet = slot === 'avatar' && game;
 
   return (
     <Shell
@@ -376,29 +436,32 @@ export function App() {
         grid,
         selected: selection,
         onPick: pick,
+        onHoldEdit: game && room ? enterEdit : undefined,
       }}
-      hud={[`coord. [${x}, ${y}]`, `memory: ${game ? `${game.handle}-${game.dumpCount}` : '...'}`]}
+      hud={[`user · ${name}`, game?.location ? `location · ${game.location}` : '']}
       hudAction={
-        game && room && tab === 'home' && !editing ? (
-          <button className="link hud-action" onClick={() => setEditing(true)}>
-            [ edit ]
-          </button>
+        !editing ? (
+          <CornerMenu
+            open={corner}
+            onOpen={setCorner}
+            avatar={avatar}
+            avatarWorking={!!avatarJob}
+            onMakeAvatar={openAvatarMaker}
+            signOut={signOut}
+          />
         ) : null
       }
     >
-      {!editing && (
-        <nav className="tabs">
-          {TABS.map((t) => (
-            <button key={t} className={`link ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
-              {t}
-            </button>
-          ))}
-        </nav>
-      )}
+      {!editing && <Nav open={slot} onToggle={toggleWindow} />}
 
       <main className={`stage ${editing ? 'editing' : ''}`}>
         {error && <p className="error">{error}</p>}
-        {game && tab === 'home' && !editing && <Home game={game} refresh={refresh} addCubes={addCubes} settle={settle} />}
+        {plusShown && (
+          <button className="plus" onClick={openInput} aria-label="new input">
+            [ + ]
+          </button>
+        )}
+        {!editing && <Home open={inputOpen} onClose={closeInput} onSent={sent} />}
         {editing && room && (
           <RoomEditor
             room={room}
@@ -413,21 +476,25 @@ export function App() {
             onDone={leaveEdit}
           />
         )}
-        {game && tab === 'vault' && (
-          <Vault
-            game={game}
-            refresh={refresh}
-            addCubes={addCubes}
-            settle={settle}
-            signOut={signOut}
-            making={making}
-            setMaking={setMaking}
-            onAvatarStarted={avatarStarted}
-            avatarWorking={!!avatarJob}
-          />
+        {game && slot === 'missions' && <MissionCenter game={game} onDone={showReward} />}
+        {slot === 'memory' && <Memory />}
+        {game && slot === 'history' && <History game={game} />}
+        {avatarSheet && (
+          <div className="sheet">
+            <div className="card-head">
+              <h2>avatar</h2>
+              <button className="link" onClick={() => setPanel('default')}>
+                [ x ]
+              </button>
+            </div>
+            {making && !avatarJob ? (
+              <AvatarMaker free={game.avatarCount === 0} wallet={game.wallet} onStarted={avatarStarted} onCancel={() => setPanel('default')} />
+            ) : (
+              <p className="empty">{avatarJob ? 'making yours...' : 'done.'}</p>
+            )}
+          </div>
         )}
-        {game && tab === 'history' && <History game={game} />}
-        {tab === 'home' && !editing && (unreviewed || avatarNote) && (
+        {!editing && !slot && !inputOpen && (unreviewed || avatarNote) && (
           <div className="review">
             {avatarNote ? (
               <>
@@ -449,6 +516,7 @@ export function App() {
             )}
           </div>
         )}
+        {reward && !editing && <RewardOverlay key={reward.key} reward={reward} onTick={tickReward} onClose={closeReward} />}
       </main>
 
       <footer className="bar">
@@ -456,7 +524,7 @@ export function App() {
           <div className="fill" style={{ width: `${progress * 100}%` }} />
         </div>
         <span className="level">lv {level}</span>
-        <span className="cubes">🧊 {shownWallet}</span>
+        <span className="cubes">🧊 {shown.wallet}</span>
       </footer>
     </Shell>
   );
@@ -478,8 +546,8 @@ function Shell({ hud = [], hudAction, room = false, scene, children }: ShellProp
       </Suspense>
       <header className="hud">
         <div>{VERSION_LINE}</div>
-        {hud.map((line) => (
-          <div key={line}>{line}</div>
+        {hud.map((line, i) => (
+          <div key={i}>{line || '\u00a0'}</div>
         ))}
         {hudAction}
       </header>

@@ -16,7 +16,7 @@ import {
   Vector3,
 } from 'three';
 import { defaultRoom, type Edge, type Room, type WallRun } from '../../shared/room';
-import { thud } from '../lib/sfx';
+import { tap as tapSound, thud } from '../lib/sfx';
 import {
   AVATAR,
   avatarPlane,
@@ -84,6 +84,13 @@ interface SceneProps {
   avatarUrl?: string; // the player's own avatar; the placeholder when missing
   avatarHeight?: number; // meters
   working?: boolean; // an avatar is being made
+  onHoldEdit?: () => void; // a 3 s hold on the room enters edit mode; missing = holds do nothing
+}
+
+interface HoldRing {
+  key: number;
+  x: number; // client px
+  y: number;
 }
 
 // Zoom and pan shared by the camera rig and the gesture handler. Only these ever move.
@@ -110,7 +117,9 @@ export default function Scene({
   avatarUrl,
   avatarHeight,
   working = false,
+  onHoldEdit,
 }: SceneProps) {
+  const [ring, setRing] = useState<HoldRing | null>(null);
   const [debug] = useState(debugCam);
   const [measure, setMeasure] = useState<Measure | null>(null);
   const [boxes, setBoxes] = useState<DroppedBox[]>([]);
@@ -166,6 +175,8 @@ export default function Scene({
               headM={headM}
               editing={editing}
               onPick={(p) => onPick?.(p)}
+              onHold={editing ? undefined : onHoldEdit}
+              onRing={setRing}
             />
           )}
           <SunLights />
@@ -185,6 +196,11 @@ export default function Scene({
           )}
         </Canvas>
       </div>
+      {ring && (
+        <svg key={ring.key} className="hold-ring" style={{ left: ring.x, top: ring.y, animationDuration: `${MOVES.edit_hold_seconds}s` }} viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="24" r="20" pathLength={100} style={{ animationDuration: `${MOVES.edit_hold_seconds}s` }} />
+        </svg>
+      )}
       {room && working && (
         <div ref={bubble} className="bubble" aria-label="making your avatar">
           <span>.</span>
@@ -302,7 +318,8 @@ function Rig({
 }
 
 // Pinch to zoom, drag to pan, tap to pick. Taps on the avatar zoom to it and back; in edit mode
-// taps on the floor, a grid line or a wall go to onPick.
+// taps on the floor, a grid line or a wall go to onPick. Holding one finger still for
+// edit_hold_seconds calls onHold (a ring fills meanwhile); moving or lifting early cancels it.
 function Gestures({
   view,
   walls,
@@ -310,6 +327,8 @@ function Gestures({
   headM,
   editing,
   onPick,
+  onHold,
+  onRing,
 }: {
   view: View;
   walls: React.RefObject<Group | null>;
@@ -317,13 +336,15 @@ function Gestures({
   headM: number;
   editing: boolean;
   onPick: (p: ScenePick) => void;
+  onHold?: () => void;
+  onRing: (ring: HoldRing | null) => void;
 }) {
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
-  const latest = useRef({ editing, onPick, headM, player, size });
-  latest.current = { editing, onPick, headM, player, size };
+  const latest = useRef({ editing, onPick, onHold, onRing, headM, player, size });
+  latest.current = { editing, onPick, onHold, onRing, headM, player, size };
 
   useEffect(() => {
     const el = gl.domElement;
@@ -331,6 +352,33 @@ function Gestures({
     let tap: { x: number; y: number; t: number } | null = null;
     let start: { zoom: number; pan: [number, number]; mid: [number, number]; dist: number } | null = null;
     let wheelTimer: ReturnType<typeof setTimeout> | undefined;
+    let hold: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+    let held = false; // the hold fired: this touch is used up
+    let ringKey = 0;
+
+    const cancelHold = () => {
+      if (!hold) return;
+      clearTimeout(hold.timer);
+      hold = null;
+      latest.current.onRing(null);
+    };
+    const startHold = (e: PointerEvent, x: number, y: number) => {
+      if (!latest.current.onHold) return;
+      const timer = setTimeout(() => {
+        hold = null;
+        latest.current.onRing(null);
+        const fire = latest.current.onHold;
+        if (!fire) return;
+        held = true;
+        tap = null;
+        start = null;
+        tapSound();
+        navigator.vibrate?.(20);
+        fire();
+      }, MOVES.edit_hold_seconds * 1000);
+      hold = { x, y, timer };
+      latest.current.onRing({ key: ++ringKey, x: e.clientX, y: e.clientY });
+    };
 
     const frame = () => {
       const { width, height } = latest.current.size;
@@ -359,12 +407,18 @@ function Gestures({
       pointers.set(e.pointerId, { x, y });
       view.tween = null;
       tap = pointers.size === 1 ? { x, y, t: performance.now() } : null;
+      if (pointers.size === 1) {
+        held = false;
+        startHold(e, x, y);
+      } else cancelHold(); // a second finger is a pinch
       baseline();
     };
     const move = (e: PointerEvent) => {
       if (!pointers.has(e.pointerId) || !start) return;
       const [x, y] = local(e);
       pointers.set(e.pointerId, { x, y });
+      if (hold && Math.hypot(x - hold.x, y - hold.y) > MOVES.edit_hold_slop_px) cancelHold();
+      if (held) return;
       if (tap && Math.hypot(x - tap.x, y - tap.y) > TAP_PX) tap = null;
       if (tap) return;
       const f = frame();
@@ -390,8 +444,13 @@ function Gestures({
     const up = (e: PointerEvent) => {
       if (!pointers.has(e.pointerId)) return;
       pointers.delete(e.pointerId);
+      cancelHold();
       const tapped = !!tap && performance.now() - tap.t < TAP_MS;
       tap = null;
+      if (held) {
+        if (!pointers.size) held = false;
+        return;
+      }
       if (pointers.size) return baseline();
       start = null;
       // a tap may start a move of its own (focus on the avatar); a drag or pinch eases back inside the limits
@@ -487,6 +546,7 @@ function Gestures({
     el.addEventListener('wheel', wheel, { passive: false });
     return () => {
       clearTimeout(wheelTimer);
+      cancelHold();
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);

@@ -20,7 +20,10 @@
     "focus_zoom": 2,
     "min_zoom": 1,
     "max_zoom": 3,
-    "ease_seconds": 0.6
+    "ease_seconds": 0.6,
+    "edit_hold_seconds": 3,
+    "edit_hold_slop_px": 10,
+    "hold_note": "Press and hold the room this long (not moving more than the slop) to enter edit mode."
   },
   "room": {
     "size_m": [
