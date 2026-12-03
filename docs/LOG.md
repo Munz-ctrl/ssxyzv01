@@ -2,6 +2,42 @@
 
 Newest first.
 
+## 2026-12-03: brief 03a, shell and navigation (built, not pushed)
+
+UI only: no agent changes and no new tables. `npm run build` passes, as does `npm run typecheck` (app and server). 68 tests pass.
+
+Everything was checked in headless Chrome against a mocked session: fake Supabase rows (including an insight and a note that must not show), plus fake `/api/dump` and `/api/mission/complete`. Viewports: 390 x 844, 430 x 932, 768 x 1024, 1280 x 720 and 844 x 390. Screenshots are in `docs/screens/03a-*.png`. Not yet tried on a real phone or with a real dump.
+
+**Done when**
+
+| Check | Result |
+| --- | --- |
+| Corner text, icons and nav match `01-home-screen-update.jpg`, portrait and landscape | yes: `03a-p-home`, `03a-tablet-home`, `03a-l-home`, `03a-lphone-home` |
+| Holding the room 3 s enters edit mode; short taps and pans do not | yes: tap, pan then rest 3 s, and lift at 1.5 s all stay out; a 3.3 s hold enters (`03a-p-hold-ring`, `03a-p-edit`); `[ done ]` leaves |
+| A dump closes the panel and plays the 10 s overlay with count-ups | yes: the panel closes, cubes count 0 to 18 with the cube count and level bar, mission lines show after the count, and it is gone at about 10 s (`03a-p-overlay-counting`, `03a-p-overlay-done`); spam is `...` plus the thud (`03a-p-spam`) |
+| No insights, notes or patterns anywhere | yes: gone from the receipt builder and every panel; the data stays in `ssx_vault_items` |
+| `npm run build` passes | yes |
+
+**What was built**
+- **Corner text:** `sunsex isometric v0.1 · all rights reserved` / `user · <display name>` / `location · <coords> <city>`. The location line reads `ssx_profiles.location` through a `select('*')`, so a missing column is no error. Until 03b it is a blank line. The pseudo coordinates are gone.
+- **Under the corner text:** `?` and a gear (an SVG; ⚙ can render as an emoji). Both open a small `coming soon` panel.
+- **Nav:** `mission center / memory / input history`. Tap the open one to close it. Mission center is the old mission list with `[ done ]`. Memory says `memory is being built`. Input history is the old history list without insights.
+- **Hold to edit:** 3 s with a filling ring under the finger, a tap sound and a short vibration. Moving more than 10 px, lifting, or a second finger cancels. The numbers are `moves.edit_hold_seconds` and `moves.edit_hold_slop_px` in `config/camera.json`. The `[ edit ]` button is gone.
+- **Input panel:** no header and no receipt inside. Text, `[ mic ]`, `[ pic ] soon` (disabled, since `/api/dump` takes text only), send and `[ x ]`.
+- **Receipt overlay** (`RewardOverlay`): count-up steps play `sfx.cube`, the bar fill plays `sfx.fill`, and crossing a level plays `sfx.levelUp`. One line per mission created, updated or done, plus the level-up line. Tap to dismiss. It is used for mission check-offs in the mission center too.
+- **Landscape:** the right side shows the mission center by default. `[ + ]` swaps in the input panel and hides itself. Closing input brings the mission center back.
+
+**Decisions (please check)**
+- **CLAUDE.md is out of date:** its HUD rule still says `sunsex isometric v0.01` / `coord.` / `memory:`. I followed the brief and PRODUCT.md. CLAUDE.md is the planning chat's to update.
+- **Menu icon below 560 px portrait, not 400.** At 13 px the new first line is about 345 px wide, so the stacked links collided with it on a 430 px phone too. On narrow portrait the icon sits level with the second line, so it never touches the first. At 768 px portrait the full links show, as in the sketch. On phones under about 360 px the first line wraps.
+- **Settings keeps what the vault had:** the temporary `avatar` row with `[ make my avatar ]` (the maker opens in the window slot), plus `sound` and `out` (sign out). Without them there would be no way to sign out. The wishlist list is gone with the vault (the data stays).
+- **Crisis text stays on the overlay.** A risk input shows the fixed 988 text and waits for `[ ok ]`, with no 10 s timeout. It is not AI text, and the safety rule never changes.
+- **Commands** (space edit and the like, `saved for later`) show as lines on the overlay, since otherwise they would be invisible.
+- **Location line when unknown** is kept as a blank line (`leave the line empty`), so the icons do not jump when 03b fills it.
+- Fixed an older test that broke when `cubes.json` moved to rules 0.2 (`scripts/rescore.test.ts` now reads the version from config).
+
+**Not done:** the photo upload for `[ pic ]` (needs an API change, so it waits for 03b or later).
+
 ## 2026-11-23: after 02d, avatar fix and a movable sun (asked for directly, no brief)
 
 - **02d migration applied** (by Claude, at Munzir's request in chat). `ssx_profiles.room` jsonb exists, so wall and texture edits save now. Munzir's avatar is still waiting on its re-normalize.
