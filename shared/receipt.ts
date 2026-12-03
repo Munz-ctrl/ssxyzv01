@@ -16,7 +16,12 @@ export interface ReceiptInput {
   capReached?: boolean;
   missionsCreated?: { title: string; steps: number }[];
   missionsUpdated?: { title: string }[];
-  missionsDone?: { title: string; cubes: number }[];
+  missionsDone?: { title: string; cubes: number; kind?: string }[];
+  missionsRetired?: { title: string }[];
+  dailiesAdded?: { title: string }[];
+  todayUpdated?: number; // items in the new Today list
+  memoryEdits?: number;
+  location?: { city: string | null; cubes: number } | null;
   insights?: number;
   notes?: string[];
   wishlist?: number;
@@ -42,7 +47,7 @@ export function buildReceipt(input: ReceiptInput): ReceiptLine[] {
   const wishlist = input.wishlist ?? input.parts.filter((p) => p.label === 'wishlist').length;
   const done = input.missionsDone ?? [];
 
-  if (dumpParts.length || wishlist || done.length) {
+  if (dumpParts.length || wishlist || done.length || input.dailiesAdded?.length) {
     lines.push({ kind: 'head', text: '[ receipt ]' });
     if (dumpParts.length) {
       lines.push({ kind: 'cubes', text: `+${input.cubes} cubes`, cubes: input.cubes });
@@ -53,9 +58,14 @@ export function buildReceipt(input: ReceiptInput): ReceiptLine[] {
       if (m.steps > 0) lines.push({ kind: 'line', text: `+${m.steps} next ${m.steps === 1 ? 'step' : 'steps'} attached` });
     }
     for (const m of input.missionsUpdated ?? []) lines.push({ kind: 'mission', text: `mission updated: ${m.title}` });
-    for (const m of done) {
-      lines.push({ kind: 'mission', text: `mission done: ${m.title}` });
-      lines.push({ kind: 'cubes', text: `+${m.cubes} cubes`, cubes: m.cubes });
+    for (const m of input.dailiesAdded ?? []) lines.push({ kind: 'mission', text: `+1 daily: ${m.title}` });
+    for (const m of done) lines.push(...doneLines(m));
+    for (const m of input.missionsRetired ?? []) lines.push({ kind: 'mission', text: `mission retired: ${m.title}` });
+    if (input.todayUpdated) lines.push({ kind: 'line', text: `today: ${input.todayUpdated} ${input.todayUpdated === 1 ? 'item' : 'items'}` });
+    if (input.memoryEdits) lines.push({ kind: 'line', text: `memory: ${input.memoryEdits} ${input.memoryEdits === 1 ? 'edit' : 'edits'}` });
+    if (input.location) {
+      lines.push({ kind: 'line', text: `location: ${input.location.city ?? 'updated'}` });
+      if (input.location.cubes) lines.push({ kind: 'cubes', text: `+${input.location.cubes} cubes gps`, cubes: input.location.cubes });
     }
     if (!dumpParts.length && input.capReached) lines.push({ kind: 'line', text: 'daily cap reached' });
     // insights and notes are no longer shown to the player (03a); the data stays in ssx_vault_items for 03b
@@ -76,14 +86,26 @@ export function buildReceipt(input: ReceiptInput): ReceiptLine[] {
 
 export const levelUpLine = (level: number): ReceiptLine => ({ kind: 'level', text: `level up: lv ${level}` });
 
-export function missionDoneReceipt(title: string, cubes: number, capReached: boolean): ReceiptLine[] {
-  const lines: ReceiptLine[] = [
-    { kind: 'head', text: '[ receipt ]' },
-    { kind: 'mission', text: `mission done: ${title}` },
-    { kind: 'cubes', text: `+${cubes} cubes`, cubes },
+function doneLines(m: { title: string; cubes: number; kind?: string }): ReceiptLine[] {
+  return [
+    { kind: 'mission', text: `${m.kind === 'daily' ? 'daily done' : 'mission done'}: ${m.title}` },
+    { kind: 'cubes', text: `+${m.cubes} cubes`, cubes: m.cubes },
   ];
+}
+
+// The receipt for a check-off from the Mission Center: one line per thing it finished.
+export function checkReceipt(done: { title: string; cubes: number; kind?: string }[], capReached: boolean): ReceiptLine[] {
+  const lines: ReceiptLine[] = [{ kind: 'head', text: '[ receipt ]' }, ...done.flatMap(doneLines)];
   if (capReached) lines.push({ kind: 'line', text: 'daily cap reached' });
   return lines;
+}
+
+export const missionDoneReceipt = (title: string, cubes: number, capReached: boolean) =>
+  checkReceipt([{ title, cubes }], capReached);
+
+// The player's local date (YYYY-MM-DD). tzOffsetMin = minutes east of UTC.
+export function localDay(now: Date, tzOffsetMin: number): string {
+  return new Date(now.getTime() + tzOffsetMin * 60000).toISOString().slice(0, 10);
 }
 
 // Start of the player's local day as a UTC instant. tzOffsetMin = minutes east of UTC.

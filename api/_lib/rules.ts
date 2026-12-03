@@ -11,26 +11,62 @@ export interface CubeRules {
   daily_cap: number;
   repeat_similarity_threshold: number;
   spam: { min_meaningful_chars: number; min_seconds_between_dumps: number };
-  agent?: { model?: string; context_dumps?: number };
+  agent?: { model?: string; models?: Partial<Record<AgentName, string>>; context_dumps?: number };
   levels: { thresholds: number[] };
   costs: Record<string, number>;
+  mission_tiers: Record<Tier, number>;
+  daily_warmup: { cubes: number; per_task_per_day: number };
+  proof_bonus: { gps_location: number; live_photo_item: number };
+}
+
+export type AgentName = 'sorter' | 'memory' | 'missions' | 'locator';
+export const TIERS = ['tiny', 'small', 'medium', 'large', 'epic'] as const;
+export type Tier = (typeof TIERS)[number];
+
+export interface Dailies {
+  universal: string[];
+  custom_max: number;
+  today_max: number;
+  notes_per_mission_max: number;
 }
 
 let rules: CubeRules | null = null;
-let prompt: string | null = null;
+let dailies: Dailies | null = null;
+const prompts = new Map<string, string>();
 
 export function loadRules(): CubeRules {
   rules ??= JSON.parse(readFileSync(join(process.cwd(), 'config', 'cubes.json'), 'utf8')) as CubeRules;
   return rules;
 }
 
-export function loadSorterPrompt(): string {
-  if (prompt === null) {
-    const raw = readFileSync(join(process.cwd(), 'agent', 'sorter-prompt.md'), 'utf8');
+export function loadDailies(): Dailies {
+  dailies ??= JSON.parse(readFileSync(join(process.cwd(), 'config', 'dailies.json'), 'utf8')) as Dailies;
+  return dailies;
+}
+
+// agent/<name>-prompt.md, everything after the first `---` line (the part above it is for people).
+export function loadPrompt(name: AgentName): string {
+  let prompt = prompts.get(name);
+  if (prompt === undefined) {
+    const raw = readFileSync(join(process.cwd(), 'agent', `${name}-prompt.md`), 'utf8').replace(/\r\n/g, '\n');
     const cut = raw.indexOf('\n---');
     prompt = (cut >= 0 ? raw.slice(raw.indexOf('\n', cut + 1) + 1) : raw).trim();
+    prompts.set(name, prompt);
   }
   return prompt;
+}
+
+export const loadSorterPrompt = () => loadPrompt('sorter');
+
+// One model for every agent unless config/cubes.json names an override in agent.models.
+export function modelFor(agent: AgentName): string {
+  const a = loadRules().agent;
+  return a?.models?.[agent] ?? a?.model ?? 'claude-haiku-5-5';
+}
+
+// Cubes for finishing a mission of this tier. Missions from before tiers pay mission_completed.
+export function tierCubes(tier: string | null | undefined, rules: CubeRules): number {
+  return (TIERS as readonly string[]).includes(tier ?? '') ? rules.mission_tiers[tier as Tier] : rules.mission_completed;
 }
 
 // ---------- pre-check (no paid call) ----------

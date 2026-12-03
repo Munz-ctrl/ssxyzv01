@@ -1,9 +1,22 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { buildReceipt } from '../shared/receipt.js';
-import { applyParts, clean, fallbackPart, hasRisk, MAX_CHARS, partRows } from './_lib/apply.js';
+import { buildReceipt, dayStart, localDay, type ReceiptInput } from '../shared/receipt.js';
+import { accountDump, GPS_REASON } from './_lib/accountant.js';
+import { clean, fallbackPart, hasRisk, MAX_CHARS, partRows, plainLine, realParts, saveWishlist } from './_lib/apply.js';
+import { checkMission, supabaseCheckStore, type CheckDone } from './_lib/checks.js';
 import { admin, levelFields, must, requireUser, todayEarnings, tzOffset, walletTotal } from './_lib/http.js';
-import { computeCubes, loadRules, preCheck, similarity, type RecentDump } from './_lib/rules.js';
-import { sortDump, sorterModel, type SortedPart } from './_lib/sorter.js';
+import { cityNear, locate, nextLocation, readGps, readLocation } from './_lib/locator.js';
+import { applyMemory, loadMemory, planMemory, runMemoryAgent } from './_lib/memory.js';
+import { applyMissions, ensureDailies, loadOpenMissions, planMissions, runMissionsAgent } from './_lib/missions.js';
+import { loadDailies, loadRules, preCheck, similarity, type RecentDump } from './_lib/rules.js';
+import { sortDump, sorterModel, type RouteAgent, type Sorted } from './_lib/sorter.js';
+
+// POST /api/dump (agent v2, brief 03b):
+// pre-check -> sorter (signals, route, place, event, response) -> the named agents in parallel
+// (memory, missions, locator) -> accountant (code) -> receipt. The response is stored, not returned.
+// A failing agent is skipped and logged; the others still apply.
+
+const fail = (what: string, err: unknown) =>
+  console.error(`[dump] ${what} failed, skipped:`, err instanceof Error ? err.message : 'unknown');
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
@@ -18,8 +31,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const db = admin();
     const rules = loadRules();
+    const limits = loadDailies();
     const now = new Date();
     const tz = tzOffset(body.tz_offset_min);
+    const today = localDay(now, tz);
+    const gps = readGps(body.gps);
 
     const recent = must(
       await db
@@ -34,12 +50,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const dump = must(
       await db
         .from('ssx_dumps')
-        .insert({ user_id: userId, raw_text: text, input_type: inputType, client_meta: { tz_offset_min: tz } })
+        .insert({ user_id: userId, raw_text: text, input_type: inputType, client_meta: { tz_offset_min: tz, ...(gps ? { gps } : {}) } })
         .select('id')
         .single(),
       'insert dump',
     ) as { id: string };
 
+    const reply = async (receipt: ReceiptInput | ReturnType<typeof buildReceipt>, awarded: number) => {
+      const lines = Array.isArray(receipt) ? receipt : buildReceipt(receipt);
+      return res.status(200).json({
+        dump_id: dump.id,
+        receipt: lines,
+        cubes_awarded: awarded,
+        wallet: await walletTotal(userId),
+        ...(await levelFields(userId, awarded, lines)),
+      });
+    };
+
+    // 1. pre-check: spam gets no agent call, no response, no reward
     const spam = preCheck(text, recent, now, rules);
     if (spam) {
       must(
@@ -53,111 +81,189 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }),
         'insert spam part',
       );
-      const lines = buildReceipt({ parts: [{ label: 'spam', content: text }], cubes: 0 });
-      return res.status(200).json({
-        dump_id: dump.id,
-        receipt: lines,
-        cubes_awarded: 0,
-        wallet: await walletTotal(userId),
-        ...(await levelFields(userId, 0, lines)),
-      });
+      return reply({ parts: [{ label: 'spam', content: text }], cubes: 0 }, 0);
     }
 
-    const openMissions = must(
-      await db
-        .from('ssx_missions')
-        .select('id, title, next_steps')
-        .eq('user_id', userId)
-        .eq('status', 'open')
-        .order('created_at', { ascending: false })
-        .limit(50),
-      'open missions',
-    ) as { id: string; title: string; next_steps: unknown }[];
+    await ensureDailies(db, userId, limits).catch((err) => fail('seeding dailies', err));
+    const [memoryRows, openRows, profile] = await Promise.all([
+      loadMemory(db, userId),
+      loadOpenMissions(db, userId),
+      db.from('ssx_profiles').select('*').eq('user_id', userId).maybeSingle(),
+    ]);
+    const memory = memoryRows.map((m) => ({ block: m.block, title: m.title, body: m.body }));
+    const prev = readLocation((profile.data as { location?: unknown } | null)?.location);
 
-    let parts: SortedPart[];
-    let agentVersion = sorterModel();
-    let sorted = true;
+    // 2. sorter
+    let sorted: Sorted | null = null;
     try {
-      parts = await sortDump(text, {
+      sorted = await sortDump(text, {
+        today,
         recent: recent.map((d) => ({ text: clean(d.raw_text, 600), at: d.created_at })),
-        openMissions,
+        memory,
+        openMissions: openRows.map((m) => ({ title: m.title, kind: m.kind })),
       });
     } catch (err) {
       console.error('[dump] sorter failed, base reward only:', err instanceof Error ? err.message : 'unknown');
-      parts = [fallbackPart(text)];
-      agentVersion = 'fallback';
-      sorted = false;
+    }
+    const parts = sorted?.parts ?? [fallbackPart(text)];
+    must(await db.from('ssx_dump_parts').insert(partRows(parts, dump.id, userId, sorted ? sorterModel() : 'fallback')), 'insert parts');
+
+    // risk: drop the game. No agents, no response, nothing stored as a game event.
+    if (hasRisk(parts)) return reply({ risk: true, parts: [], cubes: 0 }, 0);
+
+    const real = realParts(parts).length > 0;
+    const route = new Set<RouteAgent>(real ? (sorted?.route ?? []).map((r) => r.agent) : []);
+    // every real input updates memory (AGENT.md, PRODUCT.md), so the plan always names it
+    if (real && sorted) route.add('memory');
+    const place = route.has('locator') ? plainLine(sorted?.place, 200) : null;
+    const runLocator = real && (!!place || (!!gps && !cityNear(prev, gps)));
+
+    // 3. agents, in parallel
+    const [memOut, misOut, locOut] = await Promise.allSettled([
+      route.has('memory') ? runMemoryAgent({ today, rows: memoryRows, text }) : Promise.resolve(null),
+      route.has('missions') ? runMissionsAgent({ today, memory, rows: openRows, text }) : Promise.resolve(null),
+      runLocator ? locate({ place, gps }) : Promise.resolve(null),
+    ]);
+
+    const results: Record<string, unknown> = {};
+    const receipt: ReceiptInput = {
+      parts: parts.map((p) => ({ label: p.label, content: p.content, command_detail: p.command_detail })),
+      cubes: 0,
+      missionsCreated: [],
+      missionsUpdated: [],
+      missionsDone: [],
+    };
+
+    if (memOut.status === 'rejected') {
+      fail('memory agent', memOut.reason);
+      results.memory = 'failed';
+    } else if (memOut.value) {
+      try {
+        const plan = planMemory(memoryRows, memOut.value, [dump.id]);
+        await applyMemory(db, userId, plan);
+        results.memory = { edits: plan.done, skipped: plan.skipped };
+        receipt.memoryEdits = plan.done.length;
+      } catch (err) {
+        fail('memory apply', err);
+        results.memory = 'failed';
+      }
     }
 
-    const risk = hasRisk(parts);
-
-    must(await db.from('ssx_dump_parts').insert(partRows(parts, dump.id, userId, agentVersion)), 'insert parts');
-
-    if (risk) {
-      const lines = buildReceipt({ risk: true, parts: [], cubes: 0 });
-      return res.status(200).json({
-        dump_id: dump.id,
-        receipt: lines,
-        cubes_awarded: 0,
-        wallet: await walletTotal(userId),
-        ...(await levelFields(userId, 0, lines)),
-      });
+    let missionAward = 0;
+    if (misOut.status === 'rejected') {
+      fail('missions agent', misOut.reason);
+      results.missions = 'failed';
+    } else if (misOut.value) {
+      try {
+        const plan = planMissions(openRows, misOut.value, { dumpId: dump.id, today, now, limits });
+        await applyMissions(db, userId, plan);
+        const store = supabaseCheckStore(db, userId, { now, tzOffsetMin: tz, dumpId: dump.id, rulesVersion: rules.rules_version });
+        const done: CheckDone[] = [];
+        for (const id of plan.done) {
+          const r = await checkMission(store, id, today, rules);
+          if (r.ok) {
+            done.push(...r.done);
+            missionAward += r.awarded;
+            receipt.capReached ||= r.capped;
+          }
+        }
+        receipt.missionsCreated = plan.receipt.created;
+        receipt.missionsUpdated = plan.receipt.updated.filter((u) => !done.some((d) => d.title === u.title));
+        receipt.missionsDone = done;
+        receipt.dailiesAdded = plan.receipt.dailies;
+        receipt.missionsRetired = plan.receipt.retired;
+        receipt.todayUpdated = plan.receipt.today;
+        results.missions = { edits: plan.log, done: done.map((d) => `${d.title} +${d.cubes}`), skipped: plan.skipped };
+      } catch (err) {
+        fail('missions apply', err);
+        results.missions = 'failed';
+      }
     }
 
-    const today = await todayEarnings(userId, now, tz);
-    const applied = await applyParts({
-      db,
-      userId,
-      dumpId: dump.id,
-      parts,
-      open: new Map(openMissions.map((m) => [m.id, m])),
-      capLeft: rules.daily_cap - today.earned,
-      now,
-      rules,
-    });
-    const { receipt } = applied;
-    const ledger: { reason: string; delta: number }[] = [];
-    if (applied.missionAward > 0) ledger.push({ reason: 'mission_completed', delta: applied.missionAward });
+    let location = null;
+    if (locOut.status === 'rejected') {
+      fail('locator', locOut.reason);
+      results.locator = 'failed';
+    }
+    if (real) {
+      location = nextLocation({ prev, gps, located: locOut.status === 'fulfilled' ? locOut.value : null, now });
+      if (location) {
+        try {
+          must(await db.from('ssx_profiles').update({ location }).eq('user_id', userId), 'location');
+          results.locator = location;
+        } catch (err) {
+          fail('location save', err);
+          location = null;
+        }
+      }
+    }
 
-    const closeRepeat = recent.some(
-      (d) => d.raw_text && similarity(d.raw_text, text) >= rules.repeat_similarity_threshold,
-    );
-    const cubes = computeCubes(
+    receipt.wishlist = await saveWishlist(db, userId, dump.id, parts);
+
+    // 4. accountant: cubes from signals and the GPS bonus, after mission rewards, under the cap
+    const day = await todayEarnings(userId, now, tz);
+    const gpsToday = gps
+      ? (must(
+          await db
+            .from('ssx_ledger')
+            .select('id')
+            .eq('user_id', userId)
+            .eq('reason', GPS_REASON)
+            .gte('created_at', dayStart(now, tz).toISOString())
+            .limit(1),
+          'gps today',
+        ) as unknown[]).length > 0
+      : false;
+    const closeRepeat = recent.some((d) => d.raw_text && similarity(d.raw_text, text) >= rules.repeat_similarity_threshold);
+    const account = accountDump(
       {
-        signals: parts.filter((p) => p.label === 'dump' && p.signals).map((p) => p.signals!),
-        planned: applied.planned,
-        closeRepeat: closeRepeat || !sorted,
-        firstOfDay: today.dumps === 0,
-        earningDumpsToday: today.dumps,
-        earnedToday: today.earned + applied.missionAward,
-        rareRoll: Math.random(),
+        signals: {
+          signals: parts.filter((p) => p.label === 'dump' && p.signals).map((p) => p.signals!),
+          planned: realParts(parts).some((p) => p.signals!.plan),
+          closeRepeat: closeRepeat || !sorted,
+          firstOfDay: day.dumps === 0,
+          earningDumpsToday: day.dumps,
+          earnedToday: day.earned,
+          rareRoll: Math.random(),
+        },
+        gps: !!gps && !!location,
+        gpsPaidToday: gpsToday,
       },
       rules,
     );
-    ledger.push(...cubes.rows);
-    receipt.cubes = cubes.total;
-    receipt.capReached = cubes.capReached || applied.missionCapped;
-
-    if (ledger.length) {
+    if (account.rows.length) {
       must(
         await db.from('ssx_ledger').insert(
-          ledger.map((r) => ({ ...r, user_id: userId, dump_id: dump.id, rules_version: rules.rules_version })),
+          account.rows.map((r) => ({ ...r, user_id: userId, dump_id: dump.id, rules_version: rules.rules_version })),
         ),
         'insert ledger',
       );
     }
+    const gpsCubes = account.rows.find((r) => r.reason === GPS_REASON)?.delta ?? 0;
+    receipt.cubes = account.total - gpsCubes;
+    receipt.capReached ||= account.capped;
+    if (location) receipt.location = { city: location.city, cubes: gpsCubes };
 
-    // commands earn nothing and cost nothing yet: their part rows are the saved record
+    // 5. save the hidden response and what the sorter decided
+    const response = real ? plainLine(sorted?.response) : null;
+    try {
+      must(
+        await db
+          .from('ssx_dumps')
+          .update({
+            response,
+            route: sorted
+              ? { plan: sorted.route, ran: [...route], place, event: sorted.event, results }
+              : { fallback: true },
+          })
+          .eq('id', dump.id),
+        'save response',
+      );
+    } catch (err) {
+      fail('saving the response', err);
+    }
 
-    const lines = buildReceipt(receipt);
-    const awarded = ledger.reduce((a, r) => a + r.delta, 0);
-    return res.status(200).json({
-      dump_id: dump.id,
-      receipt: lines,
-      cubes_awarded: awarded,
-      wallet: await walletTotal(userId),
-      ...(await levelFields(userId, awarded, lines)),
-    });
+    return reply(receipt, missionAward + account.total);
   } catch (err) {
     console.error('[dump] failed:', err instanceof Error ? err.message : 'unknown');
     return res.status(500).json({ error: 'something broke. your dump was not lost if it was saved.' });

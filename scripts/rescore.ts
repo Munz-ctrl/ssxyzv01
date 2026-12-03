@@ -1,11 +1,13 @@
 // Re-runs the sorter on one player's dumps that were saved with agent_version = 'fallback'.
+// Since 03b it re-scores signals (and saves wishlist parts) only: the memory and missions agents
+// are not re-run for old dumps (scripts/migrate-memory.ts seeds memory from them instead).
 // Server only: needs SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and ANTHROPIC_API_KEY in the environment.
 //
 //   npx tsx --env-file=.env.local scripts/rescore.ts --user <email or user id> --dry-run
 //   npx tsx --env-file=.env.local scripts/rescore.ts --user <email or user id>
 
 import { dayStart, MISSION_REASON } from '../shared/receipt.js';
-import { applyParts, clean, hasRisk, partRows, type OpenMission } from '../api/_lib/apply.js';
+import { clean, hasRisk, partRows, realParts, saveWishlist } from '../api/_lib/apply.js';
 import { admin, must, RESCORE_REASON } from '../api/_lib/http.js';
 import { computeCubes, loadRules, similarity } from '../api/_lib/rules.js';
 import { sortDump, sorterModel } from '../api/_lib/sorter.js';
@@ -39,7 +41,7 @@ function stableRoll(id: string): number {
   return h / 4294967296;
 }
 
-async function pageAll<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, what: string) {
+export async function pageAll<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, what: string) {
   const out: T[] = [];
   for (let from = 0; ; from += 1000) {
     const rows = must(await page(from, from + 999), what) as T[];
@@ -48,7 +50,7 @@ async function pageAll<T>(page: (from: number, to: number) => PromiseLike<{ data
   }
 }
 
-async function resolveUser(arg: string): Promise<string> {
+export async function resolveUser(arg: string): Promise<string> {
   if (UUID.test(arg)) return arg;
   for (let page = 1; ; page++) {
     const { data, error } = await admin().auth.admin.listUsers({ page, perPage: 200 });
@@ -75,12 +77,6 @@ export async function rescore(userId: string, dryRun: boolean, log: (line: strin
     (a, b) => db.from('ssx_ledger').select('delta, dump_id, reason, created_at').eq('user_id', userId).order('id').range(a, b),
     'ledger',
   );
-  const openRows = must(
-    await db.from('ssx_missions').select('id, title, next_steps').eq('user_id', userId).eq('status', 'open'),
-    'open missions',
-  ) as OpenMission[];
-
-  const open = new Map(openRows.map((m) => [m.id, m]));
   const byId = new Map(dumps.map((d) => [d.id, d]));
   const targets = new Set(fallbackParts.map((p) => p.dump_id));
   const todo = dumps.filter((d) => targets.has(d.id) && d.raw_text);
@@ -101,10 +97,14 @@ export async function rescore(userId: string, dryRun: boolean, log: (line: strin
 
     let parts;
     try {
-      parts = await sortDump(text, {
-        recent: recent.map((d) => ({ text: clean(d.raw_text, 600), at: d.created_at })),
-        openMissions: [...open.values()],
-      });
+      parts = (
+        await sortDump(text, {
+          today: dump.created_at.slice(0, 10),
+          recent: recent.map((d) => ({ text: clean(d.raw_text, 600), at: d.created_at })),
+          memory: [],
+          openMissions: [],
+        })
+      ).parts;
     } catch (err) {
       failed += 1;
       log(`${label}\n  sorter failed, left as is: ${err instanceof Error ? err.message : 'unknown'}\n`);
@@ -130,30 +130,21 @@ export async function rescore(userId: string, dryRun: boolean, log: (line: strin
         .map((r) => r.dump_id),
     ).size;
 
-    const applied = await applyParts({
-      db,
-      userId,
-      dumpId: dump.id,
-      parts,
-      open,
-      capLeft: rules.daily_cap - dayOther,
-      now: new Date(),
-      rules,
-      dryRun,
-    });
+    const wishlist = parts.filter((p) => p.label === 'wishlist').length;
+    if (!dryRun && wishlist) await saveWishlist(db, userId, dump.id, parts);
     const cubes = computeCubes(
       {
         signals: parts.filter((p) => p.label === 'dump' && p.signals).map((p) => p.signals!),
-        planned: applied.planned,
+        planned: realParts(parts).some((p) => p.signals!.plan),
         closeRepeat: recent.some((d) => d.raw_text && similarity(d.raw_text, text) >= rules.repeat_similarity_threshold),
         firstOfDay: earnersBefore === 0,
         earningDumpsToday: earnersBefore,
-        earnedToday: dayOther + applied.missionAward,
+        earnedToday: dayOther,
         rareRoll: stableRoll(dump.id),
       },
       rules,
     );
-    const total = cubes.total + applied.missionAward;
+    const total = cubes.total;
     const diff = Math.max(0, total - already);
 
     if (diff > 0) {
@@ -173,15 +164,7 @@ export async function rescore(userId: string, dryRun: boolean, log: (line: strin
       added += diff;
     }
 
-    const r = applied.receipt;
-    const extras = [
-      ...r.missionsCreated!.map((m) => `+1 mission: ${m.title}`),
-      ...r.missionsUpdated!.map((m) => `mission updated: ${m.title}`),
-      ...r.missionsDone!.map((m) => `mission done: ${m.title}`),
-      r.insights ? `+${r.insights} insight` : '',
-      r.notes!.length ? `+${r.notes!.length} note` : '',
-      r.wishlist ? `+${r.wishlist} wishlist` : '',
-    ].filter(Boolean);
+    const extras = wishlist ? [`+${wishlist} wishlist`] : [];
     log(`${label}\n  labels: ${parts.map((p) => p.label).join(', ')}`);
     log(`  cubes: had ${already}, now ${total}, rescore +${diff}${cubes.capReached ? ' (day cap reached)' : ''}`);
     if (extras.length) log(`  ${extras.join('\n  ')}`);

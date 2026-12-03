@@ -63,15 +63,11 @@ const part = (over: Row = {}) => ({
   content: 'x',
   ambiguous: false,
   signals: { real: true, new: 3, specific: 3, reflective: 3, plan: false, heavy: false, risk: false },
-  mission: null,
-  mission_done_id: null,
-  insight: null,
   box_object: null,
-  note: null,
-  pattern: null,
   command_detail: null,
   ...over,
 });
+const sorted = (...parts: Row[]) => ({ parts, route: [], place: null, event: null, response: 'a line' });
 
 function seed(count: number, day = '2026-11-10') {
   tables.ssx_dumps = [];
@@ -100,7 +96,7 @@ beforeEach(() => {
 describe('rescore', () => {
   it('dry run reports cubes and writes nothing', async () => {
     seed(2);
-    sortDump.mockResolvedValue([part({ insight: 'an insight' })]);
+    sortDump.mockResolvedValue(sorted(part()));
     const before = JSON.stringify(tables);
     const lines: string[] = [];
     const result = await rescore(U, true, (l) => lines.push(l));
@@ -111,23 +107,21 @@ describe('rescore', () => {
     expect(lines.join('\n')).toContain('rescore +');
   });
 
-  it('real run replaces parts, fills missions and vault, adds the difference', async () => {
+  it('real run replaces parts, saves wishlist, adds the difference', async () => {
     seed(1);
-    sortDump.mockResolvedValue([
-      part({
-        signals: { real: true, new: 3, specific: 3, reflective: 3, plan: true, heavy: false, risk: false },
-        mission: { title: 'fix the bike', next_steps: ['buy a tube'], updates_mission_id: null },
-        insight: 'bikes need air',
-      }),
-      part({ label: 'wishlist', content: 'add a waterfall', signals: null, command_detail: 'a waterfall' }),
-    ]);
+    sortDump.mockResolvedValue(
+      sorted(
+        part({ signals: { real: true, new: 3, specific: 3, reflective: 3, plan: true, heavy: false, risk: false } }),
+        part({ label: 'wishlist', content: 'add a waterfall', signals: null, command_detail: 'a waterfall' }),
+      ),
+    );
     const dry = await rescore(U, true, () => {});
     const real = await rescore(U, false, () => {});
     expect(real.added).toBe(dry.added);
 
     expect(tables.ssx_dump_parts.map((p) => p.agent_version)).toEqual(['test-model', 'test-model']);
-    expect(tables.ssx_missions).toHaveLength(1);
-    expect(tables.ssx_vault_items).toHaveLength(1);
+    // 03b: missions and memory are not re-run for old dumps
+    expect(tables.ssx_missions).toHaveLength(0);
     expect(tables.ssx_wishlist).toHaveLength(1);
     // base 3 + new 5 + specific 3 + reflective 3 + plan 3 + first of day 3 (+5 if the rare drop hits), minus the 1 already paid
     expect([19, 24]).toContain(sum(rescoreRows()));
@@ -140,7 +134,7 @@ describe('rescore', () => {
 
   it("respects the original day's cap and never goes negative", async () => {
     seed(8);
-    sortDump.mockResolvedValue([part()]);
+    sortDump.mockResolvedValue(sorted(part()));
     await rescore(U, false, () => {});
     expect(sum(tables.ssx_ledger)).toBe(TEST_CAP);
     expect(rescoreRows().every((r) => (r.delta as number) > 0)).toBe(true);
@@ -149,7 +143,7 @@ describe('rescore', () => {
   it('a lower new score adds nothing', async () => {
     seed(1);
     tables.ssx_ledger[0].delta = 30;
-    sortDump.mockResolvedValue([part()]);
+    sortDump.mockResolvedValue(sorted(part()));
     const result = await rescore(U, false, () => {});
     expect(result.added).toBe(0);
     expect(rescoreRows()).toHaveLength(0);
@@ -157,7 +151,7 @@ describe('rescore', () => {
 
   it('risk dumps get new parts and no rewards', async () => {
     seed(1);
-    sortDump.mockResolvedValue([part({ signals: { real: true, new: 3, specific: 3, reflective: 3, plan: false, heavy: true, risk: true }, insight: 'x' })]);
+    sortDump.mockResolvedValue(sorted(part({ signals: { real: true, new: 3, specific: 3, reflective: 3, plan: false, heavy: true, risk: true } })));
     await rescore(U, false, () => {});
     expect(tables.ssx_dump_parts[0].agent_version).toBe('test-model');
     expect(rescoreRows()).toHaveLength(0);
