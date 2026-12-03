@@ -13,7 +13,6 @@ const STEP_MS = 320;
 
 export function Receipt({ lines, animate, onCubes, onDone }: Props) {
   const [shown, setShown] = useState(animate ? 0 : lines.length);
-  const [openNote, setOpenNote] = useState<number | null>(null);
   const cubesRef = useRef(onCubes);
   cubesRef.current = onCubes;
   const doneRef = useRef(onDone);
@@ -48,20 +47,14 @@ export function Receipt({ lines, animate, onCubes, onDone }: Props) {
 
   return (
     <div className="receipt">
-      {lines.slice(0, shown).map((line, i) =>
-        line.kind === 'note' ? (
-          <div key={i}>
-            <button className="link" onClick={() => setOpenNote(openNote === i ? null : i)}>
-              {line.text} {openNote === i ? '[ close ]' : '[ open ]'}
-            </button>
-            {openNote === i && <p className="note">{line.note}</p>}
-          </div>
-        ) : (
+      {lines
+        .slice(0, shown)
+        .filter((line) => line.kind !== 'note') // notes are not shown any more (03a)
+        .map((line, i) => (
           <div key={i} className={`line ${line.kind}`}>
             {line.text}
           </div>
-        ),
-      )}
+        ))}
     </div>
   );
 }

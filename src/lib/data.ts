@@ -32,7 +32,6 @@ export interface HistoryEntry {
   text: string;
   created_at: string;
   receipt: ReceiptLine[];
-  insights: string[];
 }
 
 export interface ActiveAvatar {
@@ -56,12 +55,15 @@ export interface Game {
   avatarCount: number; // avatars made so far; the first one is free
   room: Room; // walls and surfaces (the default backdrops until the player edits)
   surfaceJob: string | null; // id of a texture job still working
+  location: string; // corner text, '' when unknown (ssx_profiles.location arrives with 03b)
 }
 
-interface ApiResult {
+export interface ApiResult {
   receipt: ReceiptLine[];
   cubes_awarded: number;
   wallet: number;
+  level?: number;
+  leveled_up?: boolean;
 }
 
 const tzOffsetMin = () => -new Date().getTimezoneOffset();
@@ -139,16 +141,37 @@ async function loadAvatar(uid: string): Promise<AvatarState> {
 export const PRESETS = surfaceConfig.presets;
 const PRESET_IDS = PRESETS.map((p) => p.id).filter((id) => id !== 'plain');
 
-// The room is extra too: without the 02d migration it is the default room.
-async function loadRoom(uid: string): Promise<Pick<Game, 'room' | 'surfaceJob'>> {
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+// ssx_profiles.location comes with 03b and its shape is not fixed yet: accept a plain string or
+// an object with coords and a city. Anything else, or nothing, is an empty line.
+export function locationLine(value: unknown): string {
+  if (typeof value === 'string') return value.trim().toLowerCase();
+  if (!value || typeof value !== 'object') return '';
+  const v = value as Record<string, unknown>;
+  const lat = num(v.lat ?? v.latitude ?? v.x);
+  const lng = num(v.lng ?? v.lon ?? v.longitude ?? v.y);
+  const coords = lat !== null && lng !== null ? `${lat.toFixed(2)}, ${lng.toFixed(2)}` : '';
+  const city = typeof v.city === 'string' ? v.city.trim().toLowerCase() : '';
+  return [coords, city].filter(Boolean).join(' ');
+}
+
+// The room and location are extra: without their columns the room is the default and location empty.
+// select('*') so a column that does not exist yet (location before 03b) is just missing, not an error.
+async function loadRoom(uid: string): Promise<Pick<Game, 'room' | 'surfaceJob' | 'location'>> {
   try {
     const [profile, job] = await Promise.all([
-      supabase.from('ssx_profiles').select('room').eq('user_id', uid).maybeSingle(),
+      supabase.from('ssx_profiles').select('*').eq('user_id', uid).maybeSingle(),
       supabase.from('ssx_jobs').select('id').eq('user_id', uid).eq('kind', 'surface').eq('status', 'working').limit(1),
     ]);
-    return { room: parseRoom(ok(profile)?.room ?? null, ROOM_RULES, uid, PRESET_IDS), surfaceJob: (job.data ?? [])[0]?.id ?? null };
+    const row = ok(profile) as { room?: unknown; location?: unknown } | null;
+    return {
+      room: parseRoom(row?.room ?? null, ROOM_RULES, uid, PRESET_IDS),
+      surfaceJob: (job.data ?? [])[0]?.id ?? null,
+      location: locationLine(row?.location),
+    };
   } catch {
-    return { room: parseRoom(null, ROOM_RULES, uid, PRESET_IDS), surfaceJob: null };
+    return { room: parseRoom(null, ROOM_RULES, uid, PRESET_IDS), surfaceJob: null, location: '' };
   }
 }
 
@@ -232,7 +255,6 @@ export async function loadGame(user: User): Promise<Game> {
       id: d.id,
       text: d.raw_text ?? '',
       created_at: d.created_at,
-      insights: fromVault.filter((v) => v.kind === 'insight').map((v) => v.body),
       receipt: buildReceipt({
         risk: mine.some((p) => p.signals?.risk),
         parts: mine.map((p) => ({ label: p.label, content: p.content, command_detail: p.signals?.command_detail })),
@@ -371,10 +393,3 @@ export async function photoSurface(target: SurfaceTarget, photo: File): Promise<
 }
 
 export const surfaceStatus = (jobId: string) => post<SurfaceJobView>('/api/room', { action: 'status', job_id: jobId });
-
-// Stable pseudo coordinates until the map exists.
-export function coordsFor(userId: string): [number, number] {
-  let h = 2166136261;
-  for (let i = 0; i < userId.length; i++) h = Math.imul(h ^ userId.charCodeAt(i), 16777619) >>> 0;
-  return [(h % 199) - 99, ((h >>> 12) % 199) - 99];
-}

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import cubeRules from '../config/cubes.json' with { type: 'json' };
 
 type Row = Record<string, unknown>;
 const tables: Record<string, Row[]> = {};
@@ -130,7 +131,7 @@ describe('rescore', () => {
     expect(tables.ssx_wishlist).toHaveLength(1);
     // base 3 + new 5 + specific 3 + reflective 3 + plan 3 + first of day 3 (+5 if the rare drop hits), minus the 1 already paid
     expect([19, 24]).toContain(sum(rescoreRows()));
-    expect(rescoreRows()[0]).toMatchObject({ dump_id: 'd0', user_id: U, rules_version: '0.1' });
+    expect(rescoreRows()[0]).toMatchObject({ dump_id: 'd0', user_id: U, rules_version: cubeRules.rules_version });
 
     // nothing is left with agent_version = fallback, so a second run is a no-op
     const again = await rescore(U, false, () => {});
