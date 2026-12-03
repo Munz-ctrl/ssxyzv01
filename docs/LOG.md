@@ -2,12 +2,13 @@
 
 Newest first.
 
-## 2026-12-03: brief 03b, agent v2 (built, waiting on a migration and a deploy)
+## 2026-12-03: brief 03b, agent v2 (built, migration applied, waiting on a deploy)
 
-**Waiting on Munzir for three steps:**
-1. Apply `supabase/migrations/20261203_03b_agent_v2.sql` **before** deploying. It adds `ssx_memory`, `ssx_mission_checks`, the new mission columns, `ssx_dumps.response` / `route` and `ssx_profiles.location`. The new `/api/dump` writes these, so it fails without them.
-2. Push and deploy.
-3. Run `npx tsx --env-file=.env.local scripts/migrate-memory.ts` (a dry run that prints counts and proposed memory edits per player), then run it again with `--apply`.
+**Migration applied** (by Claude, at Munzir's request in chat). `ssx_memory` and `ssx_mission_checks` exist with RLS, policies and the memory trigger, and the new columns are on `ssx_missions`, `ssx_dumps` and `ssx_profiles`. All 8 existing missions are now `kind = main`. The changes only add things, so the deployed 03a code keeps working.
+
+**Waiting on Munzir for two steps:**
+1. Push and deploy.
+2. Run `npx tsx --env-file=.env.local scripts/migrate-memory.ts` (a dry run that prints counts and proposed memory edits per player), then run it again with `--apply`.
 
 `npm run build` and `npm run typecheck` pass. 96 tests pass, 28 of them new. The agents are tested with scripted model output against an in-memory database. **The real model has not run yet**, so the "log 5 real dumps" item is still open. It needs the migration, a deploy and your account (see the end of this entry).
 
