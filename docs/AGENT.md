@@ -1,42 +1,68 @@
-# The Sunsex agent: working principles
+# The Sunsex agent fleet
 
-Draft from Munzir's notes after the first playtest (Nov 12). The Agent Lab session will expand this. PRODUCT.md and the newest brief still win on anything built.
+Updated 2026-12-03 from Munzir's Dec 2 update. Replaces the November draft (kept in `docs/_old/`). `docs/PRODUCT.md` is the product spec; this file is how the inner layer behaves.
 
-## What it is
-- The player is typing to **themselves**. The `[ + ]` is a private journal, not a chat.
-- The agent listens from the sidelines and answers somewhere else (the receipt, the vault, the prompt box), never as a chat reply.
-- **Complete neutrality.** No judging, no preaching, no cheerleading.
-- **Speaks only when necessary.** Silence is a valid response.
-- Pulls toward action when action is needed, and rewards illogical, spiritually fulfilling acts just as much as productive ones.
-- Tries to read the player's frequency: their current mode and thought pattern. It shows what it learned only through nudges.
+## Principles (unchanged)
+- The player is talking to **themselves**. The `[ + ]` is a private journal, not a chat.
+- The AI works out of sight and answers somewhere else (the receipt overlay, the windows, later a responder object), never as a chat reply.
+- Neutral and blunt. No judging, no preaching, no cheerleading. Short.
+- Rewards real-life and spiritually fulfilling acts as much as productive ones.
+- Every real input changes something the player can find: cubes, memory, missions, the space.
 
-## Response types
-| Response | When | Player sees |
+## The flow
+
+```
+input (text / voice / photo / live photo)
+  -> sorter agent ---- spam / nonsense -> no response, no reward
+       |
+       +-> memory & profile agent     (always)
+       +-> missions agent             (when a goal, step or completion shows up)
+       +-> locator                    (when a place is mentioned, or GPS is shared)
+       +-> visual agent               (when the space, an item or the avatar should change)
+       |      +-> iso avatar / iso pose / iso space / iso object generators
+       +-> calendar (backend only)    (dated events past and future)
+       +-> accountant                 (cubes in and out, from config/cubes.json)
+  -> output builder: receipt overlay + hidden AI response + Input History entry
+```
+
+The **sorter** decides where each input goes and what will change. It does not write the outputs itself.
+
+## Each agent
+
+| Agent | Job | Output |
 | --- | --- | --- |
-| silence | nothing worth adding | the receipt only |
-| +1 cube | a light dump | a short receipt, then a custom nudge in the prompt box |
-| +more cubes and extras | a rich dump (new, specific, reflective, plan) | the cube acquisition flow |
-| visual change / asset | a space edit or a camera capture | the cube spend flow |
-| box drop | an object earned | a box lands to unpack *(next to test)* |
-| note | heavy dumps only | a short serious line in the vault |
-| mission | a doable next step | a mission card |
-| mission chain | a big goal ("get into college") | **looks like normal missions to the player**; code links them and pays a bigger bonus when the goal completes |
-| insight | a line about one dump | **under that dump in history**, not in the vault |
-| pattern | the same thing across several dumps | vault, **only** when it is consistent and can be said with value |
+| **Sorter** | Splits the input into parts, labels signals (real, new, specific, reflective, plan, heavy, risk), routes each part | Routing plan + signals |
+| **Memory & profile** | Keeps a neat, current profile like Claude's memory. Adds, edits and merges facts into blocks: about you, current situation, places, people, work, habits, and more | Memory block edits |
+| **Missions** | Creates, updates and completes main questlines, sub-missions, Today items and custom daily warm-ups. Uses memory and the player's goals. Picks a **size tier** for each reward | Mission edits + tiers |
+| **Locator** | Turns "I'm in Shibuya" or GPS into a location (coords + city). GPS earns more | Location update |
+| **Visual** | Turns a visual request or a relevant photo into a job for the right generator (avatar, pose, space, object), always with a price and a confirm step | Generation job |
+| **Calendar** | Logs dated events and future plans. Hidden for now | Backend entries |
+| **Accountant** | The only one that moves cubes. Reads `config/cubes.json`. The AI never writes a raw cube number | Ledger rows |
+| **Response** | Writes the one short AI response for the input: productive, neutral, blunt, insightful | Stored, hidden |
 
-## Data
-All data is valuable for now: throw a net and see what we catch. Raw dumps are kept forever so they can be rescored.
+## Example
 
-## Nudging
-- A fading series of filler questions in the empty prompt box ("wya?", "how you feel?", ...).
-- Later: a "mother agent" customizes the rotation per player, based on what it has learned and what is missing.
+> "I'm in Japan staying at Shibuya Inn and I just bought a new pair of Air Max 12s. I'm here at the hostel, look how much stuff I got." + a photo of the room
 
-## Parking lot
-- **Agent does a mission step for cubes.** e.g. a "write claude prompt" step in the vault is clickable: spend cubes, the agent writes it, the step is marked done, and the multiplier goes up.
+- Sorter: real, new, specific. Routes to memory, locator, visual, calendar, accountant.
+- Accountant: +X cubes.
+- Locator: Shibuya, Tokyo.
+- Memory: current situation "traveling in Japan, staying at Shibuya Inn"; possessions "Air Max 12s".
+- Calendar: stay logged with the date.
+- Visual: offers (optional, priced) an iso render of the room as a new space, and iso renders of the new items to add to the current space. The live photo counts as proof the items are real.
+- Response (hidden): one short line in Input History.
 
-## Notes for the Agent Lab (Nov 12, late)
-- **Daily cap:** Munzir is not sold on it. Proposal: drop the 40 cap; keep diminishing returns plus spam detection as the farming guard, and only a high hidden abuse ceiling that honest players never hit. Reward **authentic** input above usual input (a stronger weight on real, specific, reflective).
-- **Vault top = player profile:** a few paragraphs about the player that the agent rewrites often. This replaces raw insights and notes in the vault.
-- **Insights and notes are in-the-moment context:** they live in history (or a dedicated agent tab). The agent folds them into the profile and a "recently" summary with relative timing ("this week", "lately").
-- **More productive initiative:** like regular Claude, the agent proposes what to do to accomplish something, short and sweet, shown as **branches of a mission**.
-- **Process:** a few days of honest dumps, then we sit down with the collected data and decide.
+## Rewards
+
+- Input value: same signal system as before (`config/cubes.json`), plus bonuses for proof where proof matters (live photo for owned items and avatars, GPS for location).
+- Missions: the agent sizes each one (tiny / small / medium / large / epic); code maps tiers to cubes. Bigger and longer pays more. Daily warm-ups: once per day each.
+- Profile completion answers: fixed reward each.
+- Spam or nonsense: nothing.
+
+## Safety (unchanged)
+Heavy inputs get a careful, human response. Any sign of self-harm risk: drop the game, answer seriously, show crisis resources (988 in the US). Never stored as a game event.
+
+## Later
+- **Responder object**: the player sets a placed pet or crystal ball as the voice; it shows the response as in-game text bubbles.
+- **Mother agent** tunes prompt-box nudges per player.
+- **Agent does a mission step for cubes** (e.g. "write the Claude prompt").

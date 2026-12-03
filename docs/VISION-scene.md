@@ -22,3 +22,5 @@ If a player can do all three, the infrastructure can deliver detailed, controlle
 - Costs come from `config/cubes.json` (`costs`). Show the price before the player confirms.
 - Edit mode: a small `edit` button on Home. Nothing is editable outside it. Leaving edit mode with changes asks `bake now?`.
 - 3D models are optional. An item only needs a real-size box + one reference image; a GLB (Tripo, Hyper3D, or Munzir's own) is a nicer edit preview, never required. No provider is hardcoded.
+
+> **Update 2026-12-03:** superseded in part by the Dec 2 update. Edit mode opens with a 3 second hold (no edit button). Items and the bake are now briefs 03f and 03h. See `docs/ROADMAP-v0.md`.

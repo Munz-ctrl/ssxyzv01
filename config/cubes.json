@@ -1,5 +1,5 @@
 {
-  "rules_version": "0.1",
+  "rules_version": "0.2",
   "note": "Placeholder numbers. Tuned in Chapter 6. The AI never sets amounts; code reads this file.",
   "base": {
     "real_input_min": 1,
@@ -47,7 +47,9 @@
     "sequel_image": 20,
     "avatar_change": 30,
     "surface": 5,
-    "space_edit_library": 0
+    "space_edit_library": 0,
+    "new_space_live_photo": 100,
+    "new_space_upload": 1000
   },
   "agent": {
     "model": "claude-haiku-5-5",
@@ -69,5 +71,23 @@
       1800
     ]
   },
-  "daily_cap_note": "Invisible anti-farming and cost guard. Never shown as the bottom bar."
+  "daily_cap_note": "Invisible anti-farming and cost guard. Never shown as the bottom bar.",
+  "mission_tiers": {
+    "note": "The missions agent picks a tier; code pays from here. Placeholders.",
+    "tiny": 5,
+    "small": 10,
+    "medium": 25,
+    "large": 100,
+    "epic": 200
+  },
+  "daily_warmup": {
+    "cubes": 5,
+    "per_task_per_day": 1
+  },
+  "profile_question": 50,
+  "proof_bonus": {
+    "note": "Only where proof matters: owned items, new avatar, location.",
+    "live_photo_item": 5,
+    "gps_location": 3
+  }
 }

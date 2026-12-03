@@ -4,14 +4,14 @@ Guidance for Claude Code working in this repo on branch `SSXV0cl`.
 
 ## What this is
 
-**Sunsex v0 ("Inner World")**: a mobile-first web app where the player dumps anything into a `[ + ]` input and gets back a receipt of cubes, missions, insights and notes. Later briefs add the isometric room, unpacking, avatars and the app wrapper. Sunsex is the name of the whole universe; this branch builds its first product.
+**Sunsex v0 ("Inner World")**: a mobile-first web app where the player dumps anything into a `[ + ]` input and gets back cubes, missions, a memory of who they are and changes to their isometric space. Insights and notes are retired (Dec 2026); the inner layer shows itself through Mission Center, Memory and Input History. Sunsex is the name of the whole universe; this branch builds its first product.
 
 The previous site lives in `/legacy` and is **read-only reference**. Never edit, route or deploy anything from `/legacy`. Mine it for patterns (see `docs/SALVAGE.md`).
 
 ## Source of truth
 
 1. `docs/briefs/NN-*.md`: the current task. **Work on one brief at a time. Never start the next brief on your own.**
-2. `docs/PRODUCT.md`: the product spec (how every block works, visual rules).
+2. `docs/PRODUCT.md`: the product spec (how every block works, visual rules). Also `docs/AGENT.md` (the agent fleet) and `docs/ROADMAP-v0.md` (brief order).
 3. `docs/SALVAGE.md`: what is worth reusing from `/legacy`.
 4. `config/cubes.json`: every cube number lives here, never hardcoded.
 5. `agent/sorter-prompt.md`: the sorter agent's system prompt.
