@@ -2,6 +2,60 @@
 
 Newest first.
 
+## 2026-12-03: brief 03b, agent v2 (built, waiting on a migration and a deploy)
+
+**Waiting on Munzir for three steps:**
+1. Apply `supabase/migrations/20261203_03b_agent_v2.sql` **before** deploying. It adds `ssx_memory`, `ssx_mission_checks`, the new mission columns, `ssx_dumps.response` / `route` and `ssx_profiles.location`. The new `/api/dump` writes these, so it fails without them.
+2. Push and deploy.
+3. Run `npx tsx --env-file=.env.local scripts/migrate-memory.ts` (a dry run that prints counts and proposed memory edits per player), then run it again with `--apply`.
+
+`npm run build` and `npm run typecheck` pass. 96 tests pass, 28 of them new. The agents are tested with scripted model output against an in-memory database. **The real model has not run yet**, so the "log 5 real dumps" item is still open. It needs the migration, a deploy and your account (see the end of this entry).
+
+**Done when**
+
+| Check | Result |
+| --- | --- |
+| The Bushwick dump attaches a note to find-a-place and updates `places`, with no plan needed | wiring tested (`dump-flow.test.ts`): the sorter routes missions without `plan`, the note lands on the mission, `places` gets an entry, and the overlay shows `mission updated: find a place`. Real model: pending |
+| Shibuya gives cubes, a location, memory edits (current situation, possessions) and a stored response | wiring tested, with GPS: location `tokyo` (source gps), +3 GPS bonus, `current_situation` updated, `possessions` added, response saved on the dump and not returned. Real model: pending |
+| Spam gets no response and no reward | yes: the pre-check stops it before any model call, so there is no response and no ledger row |
+| Dailies check once per day; finishing all subs pays the main | yes (`checks.test.ts`, `check-endpoint.test.ts`): a second check the same day returns 409, the next day pays again; the last sub pays its own tier plus the main's |
+| Tests for the accountant and the check endpoint; build passes | yes |
+| 5 real dumps logged | **not yet**, see below |
+
+**What was built**
+- **Sorter v2** (`api/_lib/sorter.ts`, `agent/sorter-prompt.md`): the same parts and signals as before, plus `route` (agents with a one-line reason each), `place` (only where the player is now), `event` (a dated thing), and `response`. Mission, insight, note and pattern extraction moved out of the sorter.
+- **Three agents, run in parallel and only when routed:** memory (`memory.ts`, `memory-prompt.md`), missions (`missions.ts`, `missions-prompt.md`) and locator (`locator.ts`, `locator-prompt.md`). Each output is validated with zod by the SDK. Code then checks every edit against the rows the agent was shown, using short refs like `e3` and `m2`, never uuids. A failing agent is logged and skipped. Its result shows as `failed` in `ssx_dumps.route.results`, and the rest still apply.
+- **Accountant** (`accountant.ts`): signal cubes as before, mission tiers from `mission_tiers`, `daily_warmup.cubes` for dailies, and `proof_bonus.gps_location`. Everything stays under the daily cap.
+- **`POST /api/mission/check`** (`checks.ts` holds the logic behind a small store interface, so it is testable). `/api/mission/complete` now points at it, so the 03a mission center keeps working.
+- **Dailies:** `config/dailies.json` (the 5 universal dailies, plus limits: 3 custom, 4 today, 20 notes per mission). Universal dailies are seeded on a player's next dump and by the migrate script.
+- **Per-agent models:** `agent.models` in `cubes.json` (empty, so every agent uses `agent.model`).
+- **GPS:** settings has a `location: on/off` row. Turning it on asks the browser once. While on, each input sends `gps` (a 3 s budget, a fix up to 10 min old is fine). Checked in headless Chrome with a faked position.
+- **`ssx_dumps.route`** keeps what was decided and what happened: `{ plan, ran, place, event, results: { memory: edits, missions: edits and done, locator } }`. The 5 real dumps can be read straight from it.
+- **`scripts/migrate-memory.ts`:** one memory agent call per player over old vault items and dumps (risk dumps are left out). It is a dry run unless `--apply`, and skips players who already have memory unless `--force`.
+- The 03a mission center lists mains only, so dailies, subs and Today items wait for 03c.
+
+**Decisions (please check)**
+- **Added a `possessions` memory block.** The brief's block list doesn't have one, but its Shibuya check and AGENT.md both name possessions.
+- **Memory runs for every real input.** The brief says only routed agents run; AGENT.md and PRODUCT.md say memory always runs. The sorter is told to always route memory, and the code adds it if missing.
+- **`visual` and `calendar` are recorded, not run.** The sorter can route them; the dated event is stored in `ssx_dumps.route.event`.
+- **Retiring a memory entry deletes the row**, since the brief's schema has no status column. The source dumps are kept forever, so nothing is lost.
+- **The agent never changes an entry the player edited.** A trigger marks any client edit `edited_by_player` and locks id, owner and sources.
+- **Finishing a main by hand** closes its open subs without paying them. Finishing the last sub closes the main and pays both.
+- **Missions from before tiers** pay `mission_completed` (10). Custom dailies pay `daily_warmup.cubes` like the universal ones.
+- **GPS bonus at most once per local day**, so it can't be farmed per input. The city for a GPS fix comes from the locator only when the player moved more than 30 km. A named place more than 100 km from the fix doesn't lend its city.
+- **The plan bonus** now comes from the sorter's `plan` signal. It used to depend on a mission being created.
+- **`rescore.ts`** re-scores signals and wishlist only. It no longer creates missions for old fallback dumps.
+- Insights, notes and patterns are no longer written. `ssx_vault_items` stays, and the migrate script reads it once.
+
+**Open question: farming risk with tiers.** Any goal the agent creates can be tapped `[ done ]` right away for its full tier (epic = 200). Only the daily cap (300) limits this. Before 03b it was a flat 10. Options: a minimum age before large or epic pays, or proof for large and epic. I left it as the brief says. Your call, maybe in Chapter 6 tuning.
+
+**Real dumps (to do after deploy).** After applying the migration and deploying, send these from your account, then I can read them back from `ssx_dumps` (`response`, `route`) and the ledger and write them here:
+1. `checked out a room in Bushwick, liked it but it's far from the L`
+2. the Shibuya example from AGENT.md (with location on)
+3. a spam line
+4. one that finishes a sub-mission
+5. one about a routine (should add a custom daily)
+
 ## 2026-12-03: brief 03a, shell and navigation (built, not pushed)
 
 UI only: no agent changes and no new tables. `npm run build` passes, as does `npm run typecheck` (app and server). 68 tests pass.
