@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { heightLabel } from '../../shared/height';
-import type { ActiveAvatar } from '../lib/data';
+import { gpsOn, setGps, type ActiveAvatar } from '../lib/data';
 import { setSoundOn, soundOn } from '../lib/sfx';
 
 // The two square buttons under the corner text: `?` help and the gear for settings. Both are
 // placeholders for now. Settings also keeps what used to live in the vault: the avatar row
-// (until 03d builds My Avatar), sound, and sign out.
+// (until 03d builds My Avatar), location (03b: live GPS sent with each input), sound, and sign out.
 
 export type Corner = 'help' | 'settings';
 
@@ -34,6 +34,17 @@ function Gear() {
 export function CornerMenu({ open, onOpen, avatar, avatarWorking, onMakeAvatar, signOut }: Props) {
   const [sound, setSound] = useState(soundOn);
   const [leaving, setLeaving] = useState(false);
+  const [gps, setGpsState] = useState<'on' | 'off' | 'asking' | 'blocked'>(gpsOn() ? 'on' : 'off');
+
+  const toggleGps = async () => {
+    if (gps === 'asking') return;
+    if (gps === 'on') {
+      await setGps(false);
+      return setGpsState('off');
+    }
+    setGpsState('asking');
+    setGpsState((await setGps(true)) ? 'on' : 'blocked');
+  };
 
   const toggle = (c: Corner) => {
     setLeaving(false);
@@ -84,6 +95,12 @@ export function CornerMenu({ open, onOpen, avatar, avatarWorking, onMakeAvatar, 
                 [ make my avatar ]
               </button>
             )}
+          </div>
+          <div className="pop-row">
+            <button className="link" onClick={toggleGps}>
+              location: {gps === 'asking' ? 'asking...' : gps === 'on' ? 'on' : 'off'}
+            </button>
+            {gps === 'blocked' && <span className="empty"> not allowed by the browser</span>}
           </div>
           <div className="pop-row">
             <button

@@ -200,7 +200,7 @@ export async function loadGame(user: User): Promise<Game> {
     lifetimeTotal(uid),
     supabase
       .from('ssx_missions')
-      .select('id, title, next_steps, source_dump_id, status')
+      .select('*')
       .eq('user_id', uid)
       .order('created_at', { ascending: false })
       .limit(200),
@@ -235,7 +235,10 @@ export async function loadGame(user: User): Promise<Game> {
       ])
     : [{ data: [], error: null }, { data: [], error: null }];
 
-  const allMissions = (ok(missions) ?? []) as (Mission & { status: string })[];
+  // 03b added sub, today and daily missions; the 03a Mission Center lists mains only until 03c
+  const allMissions = ((ok(missions) ?? []) as (Mission & { status: string; kind?: string })[]).filter(
+    (m) => !m.kind || m.kind === 'main',
+  );
   const vaultRows = (ok(vault) ?? []) as VaultItem[];
   const wishRows = (ok(wishlist) ?? []) as Wish[];
   const partRows = (ok(parts) ?? []) as {
@@ -317,10 +320,49 @@ async function post<T = ApiResult>(path: string, body: Record<string, unknown>):
   return json as T;
 }
 
-export const sendDump = (text: string, inputType: 'text' | 'voice') =>
-  post('/api/dump', { text, input_type: inputType, tz_offset_min: tzOffsetMin() });
+export const sendDump = async (text: string, inputType: 'text' | 'voice') =>
+  post('/api/dump', { text, input_type: inputType, tz_offset_min: tzOffsetMin(), ...(await gpsFix()) });
 
-export const completeMission = (missionId: string) => post('/api/mission/complete', { mission_id: missionId, tz_offset_min: tzOffsetMin() });
+export const completeMission = (missionId: string) => post('/api/mission/check', { mission_id: missionId, tz_offset_min: tzOffsetMin() });
+
+// location (brief 03b): only when the player turned it on in settings. The browser asks once.
+const GPS_KEY = 'ssx-gps';
+export const gpsOn = () => {
+  try {
+    return localStorage.getItem(GPS_KEY) === 'on';
+  } catch {
+    return false;
+  }
+};
+
+function position(timeout: number): Promise<{ lat: number; lng: number } | null> {
+  if (!('geolocation' in navigator)) return Promise.resolve(null);
+  return new Promise((resolve) =>
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => resolve(null),
+      { enableHighAccuracy: false, maximumAge: 10 * 60000, timeout },
+    ),
+  );
+}
+
+// Turning it on asks the browser right away, so the permission prompt comes from the tap.
+export async function setGps(on: boolean): Promise<boolean> {
+  if (!on) {
+    localStorage.removeItem(GPS_KEY);
+    return false;
+  }
+  const fix = await position(15000);
+  if (fix) localStorage.setItem(GPS_KEY, 'on');
+  return !!fix;
+}
+
+// A fresh enough fix to send with an input, or nothing. Never holds up a send for long.
+async function gpsFix(): Promise<{ gps?: { lat: number; lng: number } }> {
+  if (!gpsOn()) return {};
+  const fix = await position(3000);
+  return fix ? { gps: fix } : {};
+}
 
 // avatar maker
 
