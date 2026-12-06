@@ -2,6 +2,35 @@
 
 Newest first.
 
+## 2026-12-05: brief 03y, quick fixes from the playtest (built, not deployed)
+
+All seven fixes are in. `npm run typecheck` and `npm run build` pass, and 137 tests pass (8 new). Checked in a mocked session in headless Chrome at 390 x 844: screens are in `docs/screens/03y-*.png`. **Not checked on a real iPhone**: the long press, swipe down and sounds need your phone after a deploy.
+
+1. **Wall corners** (`runExtents` in `shared/room.ts`, used by `Walls.tsx`). Exactly one box covers each corner square: the taller wall ending there, or the `x` wall on a tie. The other walls stop at its face, and a wall meeting one that passes straight through (a T) stops at that wall's face. Free ends and two halves of one line now end flush instead of reaching half a thickness past. No boxes overlap, so there are no doubled faces or flicker. The grid is drawn in world space, so the 1 m lines run on across corners. Tested: L, taller wall, T, split line, straight join (`03y-corners.png`).
+2. **No browser selection or callout.** `.app` and the canvas get `user-select: none`, `-webkit-touch-callout: none` and no tap flash. The canvas also gets `touch-action: none`. `contextmenu` and `selectstart` are cancelled everywhere except text fields and panel text (`installNoCallout` in `src/lib/swipe.ts`).
+3. **`[ x ]` on every panel.** A new `Sheet` / `CloseX` (`src/components/Sheet.tsx`) gives mission center, memory, input history and the avatar sheet a title and a `[ x ]` top right. Settings, help, the input panel, the texture sheet and the object panel use the same close. In edit mode the bar's `[ done ]` is now `[ x ]`. Swiping down on a portrait sheet closes it: the swipe must start at the top of its scroll, be mostly vertical and take under 0.8 s, and the sheet follows the finger meanwhile. Tapping the nav item again still toggles.
+4. **The glitch move travels.** With no walk sheet the avatar now goes along the A* path at walk speed (1.4 m/s). The RGB split, scanline jitter and flicker ramp in over `out_ms` and run the whole way, then settle over `settle_ms` on arrival (`03y-glitch-travel-strip.png`). `glitch.in_ms` is unused now, as noted in `config/animation.json`.
+5. **No box around the avatar.** I could not reproduce the rectangle with the placeholder, so I closed every way a box could draw:
+   - sprite textures have no mipmaps, so no bleed from the next frame or a PNG's clear border;
+   - samples stay half a texel inside their cell;
+   - the last two texels of the plane fade out;
+   - near-clear pixels are discarded at alpha 0.02 instead of 0.01.
+
+   While the avatar is focused (tap it), a soft white stroke follows the alpha edge of the cutout. It is 16 samples on two rings in the sprite shader, pulses gently and eases in and out. There is no outline when idle (`03y-outline-focused.png`). **Please check your own avatar**: if a box still shows, it is in the PNG itself.
+6. **Sounds.** Most likely cause of the silence: audio only woke on a button click, so after a room tap, or once iOS suspended the context, nothing played. Now the first touch anywhere wakes it, and a suspended context resumes on the next touch or sound. All the old sounds remain (tick, cube, fill, level up, thud, glitch). New quiet ones, all in `src/lib/sfx.ts` and all muted by the sound toggle:
+   - **nav and panels:** nav items, panel `[ x ]`;
+   - **missions and memory:** mission check (a click plus a rising pair), memory save or remove;
+   - **room:** object and avatar taps, walk start and arrive;
+   - **objects:** float up and settle down;
+   - **edit mode:** a hold hum that stops if you lift early, and the edit-mode trigger.
+
+   A button names its sound with `data-sfx`. Every sound was counted firing in the mocked session; none was listened to.
+7. **Objects feel like a game.** The static outline and halo are gone, and a slow white glow pulses around the box. It keeps its soft round shadow. While its panel is open it floats up 12 cm (ease out) and settles back when the panel closes, with a sound each way, and the shadow shrinks while it is up. The panel closes by itself once the avatar is more than 2 tiles away (`03y-box-open.png`).
+
+**Decisions:**
+- The glow runs every frame, so the room no longer idles at 0 fps while the box is on screen. Cheap, but I'm noting it.
+- I didn't override the iPhone silent switch: with it on, iOS mutes web audio. If you want sounds through the silent switch, say so (one line: `navigator.audioSession.type = 'playback'`).
+
 ## 2026-12-05: brief 03d, walking and animations (built, migration applied, not deployed)
 
 `npm run build` and `npm run typecheck` pass. 135 tests pass, 28 of them new (`shared/walk.test.ts`, `api/_lib/sheets.test.ts`, `api/_lib/animations.test.ts`, plus `src/scene/camera.test.ts`). Everything below was checked in a mocked session with the real legacy sheets. **Nothing has run against the real database yet.**
