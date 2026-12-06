@@ -1,4 +1,5 @@
 import type { User } from '@supabase/supabase-js';
+import avatarConfig from '../../config/avatar.json';
 import surfaceConfig from '../../config/surfaces.json';
 import { lifetimeEarned } from '../../shared/level';
 import { parseRoom, type Room, type SurfaceTarget, type WallOp } from '../../shared/room';
@@ -74,6 +75,16 @@ export interface ActiveAvatar {
   approved: boolean;
 }
 
+// One of the player's own avatars, for the belt in My Avatar (03d2).
+export interface OwnAvatar extends ActiveAvatar {
+  verified: boolean; // made from photos taken in the moment
+  created_at: string;
+}
+
+// The avatars anyone can stand in (config/avatar.json), as urls under /avatars/.
+export const AVATAR_PRESETS: string[] = avatarConfig.presets.files;
+export const presetUrl = (file: string) => `/avatars/${file}`;
+
 export interface Game {
   handle: string;
   dumpCount: number;
@@ -84,9 +95,13 @@ export interface Game {
   memory: MemoryEntry[];
   wishlist: Wish[];
   history: HistoryEntry[];
-  avatar: ActiveAvatar | null; // null = the placeholder
+  avatar: ActiveAvatar | null; // null = a preset (see `preset`) or the placeholder
   avatarJob: string | null; // id of an avatar job still working
   avatarCount: number; // avatars made so far; the first one is free
+  avatars: OwnAvatar[]; // every avatar the player made, newest first (03d2 belt)
+  preset: string | null; // a preset file standing in the room instead of an own avatar (03d2)
+  profileAnswered: string[]; // profile question ids already paid (03d2)
+  profileAnswers: Record<string, string>; // question id -> its memory entry id
   room: Room; // walls and surfaces (the default backdrops until the player edits)
   surfaceJob: string | null; // id of a texture job still working
   location: string; // corner text, '' when unknown (ssx_profiles.location arrives with 03b)
@@ -162,30 +177,65 @@ async function signedFileUrl(path: string): Promise<string> {
   return data.signedUrl;
 }
 
-type AvatarState = Pick<Game, 'avatar' | 'avatarJob' | 'avatarCount'>;
+type AvatarState = Pick<Game, 'avatar' | 'avatarJob' | 'avatarCount' | 'avatars' | 'preset' | 'profileAnswered' | 'profileAnswers'>;
+
+interface AvatarRow {
+  id: string;
+  image_path: string;
+  height_m: number | null;
+  approved: boolean;
+  verified?: boolean;
+  created_at: string;
+}
+
+// A select that asks for the 03d2 columns first and falls back to the older ones before that
+// migration is applied.
+async function withFallback<T>(newer: () => PromiseLike<{ data: T; error: { message: string } | null }>, older: () => PromiseLike<{ data: T; error: { message: string } | null }>): Promise<T> {
+  const first = await newer();
+  return first.error ? ok(await older()) : first.data;
+}
 
 // The avatar is extra: if anything here fails (say the 02c migration is not applied yet),
 // the room shows the placeholder and the rest of the game still loads.
 async function loadAvatar(uid: string): Promise<AvatarState> {
+  const none: AvatarState = { avatar: null, avatarJob: null, avatarCount: 0, avatars: [], preset: null, profileAnswered: [], profileAnswers: {} };
   try {
-    const [profile, job, count] = await Promise.all([
-      supabase.from('ssx_profiles').select('active_avatar_id').eq('user_id', uid).maybeSingle(),
+    const [profile, job, rows, paid] = await Promise.all([
+      withFallback(
+        () => supabase.from('ssx_profiles').select('active_avatar_id, active_preset, onboarding').eq('user_id', uid).maybeSingle(),
+        () => supabase.from('ssx_profiles').select('active_avatar_id, onboarding').eq('user_id', uid).maybeSingle(),
+      ),
       supabase.from('ssx_jobs').select('id').eq('user_id', uid).eq('kind', 'avatar').eq('status', 'working').limit(1),
-      supabase.from('ssx_avatars').select('id', { count: 'exact', head: true }).eq('user_id', uid),
+      withFallback(
+        () => supabase.from('ssx_avatars').select('id, image_path, height_m, approved, verified, created_at').eq('user_id', uid).order('created_at', { ascending: false }).limit(40),
+        () => supabase.from('ssx_avatars').select('id, image_path, height_m, approved, created_at').eq('user_id', uid).order('created_at', { ascending: false }).limit(40),
+      ),
+      supabase.from('ssx_ledger').select('reason').eq('user_id', uid).like('reason', 'profile_q:%'),
     ]);
-    const activeId = ok(profile)?.active_avatar_id as string | null | undefined;
-    let avatar: ActiveAvatar | null = null;
-    if (activeId) {
-      const row = ok(
-        await supabase.from('ssx_avatars').select('id, image_path, height_m, approved').eq('id', activeId).maybeSingle(),
-      ) as { id: string; image_path: string; height_m: number | null; approved: boolean } | null;
-      if (row) {
-        avatar = { id: row.id, url: await signedFileUrl(row.image_path), heightM: Number(row.height_m ?? 1.8), approved: row.approved };
-      }
-    }
-    return { avatar, avatarJob: (ok(job) ?? [])[0]?.id ?? null, avatarCount: count.count ?? 0 };
+    const p = (profile ?? {}) as { active_avatar_id?: string | null; active_preset?: string | null; onboarding?: { profile_answers?: Record<string, string> } | null };
+    const avatars: OwnAvatar[] = await Promise.all(
+      ((rows ?? []) as AvatarRow[]).map(async (r) => ({
+        id: r.id,
+        url: await signedFileUrl(r.image_path),
+        heightM: Number(r.height_m ?? 1.8),
+        approved: r.approved,
+        verified: !!r.verified,
+        created_at: r.created_at,
+      })),
+    );
+    const preset = p.active_preset && AVATAR_PRESETS.includes(p.active_preset) ? p.active_preset : null;
+    const own = avatars.find((a) => a.id === p.active_avatar_id) ?? null;
+    return {
+      avatar: preset || !own ? null : { id: own.id, url: own.url, heightM: own.heightM, approved: own.approved },
+      avatarJob: (ok(job) ?? [])[0]?.id ?? null,
+      avatarCount: avatars.length,
+      avatars,
+      preset,
+      profileAnswered: ((paid.data ?? []) as { reason: string }[]).map((r) => r.reason.slice('profile_q:'.length)),
+      profileAnswers: p.onboarding?.profile_answers ?? {},
+    };
   } catch {
-    return { avatar: null, avatarJob: null, avatarCount: 0 };
+    return none;
   }
 }
 
@@ -499,8 +549,9 @@ async function shrink(file: File, maxEdge = MAX_EDGE): Promise<Blob> {
   );
 }
 
-// Photos go straight to storage through one-time upload slots made by /api, then the job starts.
-export async function startAvatar(photos: File[], heightM: number): Promise<{ job_id: string; cost: number }> {
+// Photos go straight to storage through one-time upload slots made by /api; returns their paths.
+async function uploadPhotos(photos: File[]): Promise<string[]> {
+  if (!photos.length) return [];
   // not photos.map(shrink): map would pass the index as maxEdge
   const blobs = await Promise.all(photos.map((photo) => shrink(photo)));
   const prep = await post<{ uploads: { path: string; token: string }[] }>('/api/avatar', { action: 'prepare', count: blobs.length });
@@ -510,8 +561,26 @@ export async function startAvatar(photos: File[], heightM: number): Promise<{ jo
       if (error) throw new Error('photo upload failed. try again.');
     }),
   );
-  return post('/api/avatar', { action: 'create', photo_paths: prep.uploads.map((u) => u.path), height_m: heightM });
+  return prep.uploads.map((u) => u.path);
 }
+
+// live (03d2): every photo was just taken with the camera, so the avatar is marked verified.
+export async function startAvatar(photos: File[], heightM: number, live = false): Promise<{ job_id: string; cost: number }> {
+  const paths = await uploadPhotos(photos);
+  return post('/api/avatar', { action: 'create', photo_paths: paths, height_m: heightM, live });
+}
+
+// Edit avatar (03d2): the same person in a new outfit, from photos of it, a few words, or both.
+export async function startOutfit(avatarId: string, photos: File[], text: string): Promise<{ job_id: string; cost: number }> {
+  const paths = await uploadPhotos(photos);
+  return post('/api/avatar', { action: 'outfit', avatar_id: avatarId, photo_paths: paths, text });
+}
+
+// Who stands in the room: one of yours or a preset. Free (03d2).
+export const chooseAvatar = (choice: { avatar_id: string } | { preset: string }) => post<{ ok: true }>('/api/avatar', { action: 'use', ...choice });
+
+// A profile completion answer (03d2): saved to memory, pays once per question.
+export const answerProfile = (questionId: string, text: string) => post('/api/memory', { action: 'profile', question_id: questionId, text });
 
 export const avatarStatus = (jobId: string) => post<AvatarJobView>('/api/avatar', { action: 'status', job_id: jobId });
 export const keepAvatar = (avatarId: string) => post<{ ok: true }>('/api/avatar', { action: 'keep', avatar_id: avatarId });

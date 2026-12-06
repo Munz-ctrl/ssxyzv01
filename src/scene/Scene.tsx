@@ -97,6 +97,8 @@ interface SceneProps {
   sheets?: Sheets; // idle / walk sprite sheets for the avatar (03d); none = the still PNG and the glitch move
   onOpen?: (name: string) => void; // the avatar reached a clickable object it was sent to
   opened?: string | null; // the object whose panel is open: it floats (03y)
+  onAvatar?: (open: boolean) => void; // the avatar was tapped: zoomed in (open My Avatar) or back out (03d2)
+  avatarOpen?: boolean; // My Avatar is open; when it closes the camera eases back out
   onCloseObject?: () => void; // the avatar walked away from the open object
 }
 
@@ -135,6 +137,8 @@ export default function Scene({
   onOpen,
   opened = null,
   onCloseObject,
+  onAvatar,
+  avatarOpen = false,
 }: SceneProps) {
   const [ring, setRing] = useState<HoldRing | null>(null);
   const [debug] = useState(debugCam);
@@ -202,7 +206,7 @@ export default function Scene({
     <>
       <div className={`scene ${room ? 'live' : ''}`} aria-hidden="true">
         <Canvas orthographic flat frameloop="demand" dpr={[1, 2]} camera={{ near: 0.1, far: 400 }} gl={{ antialias: true }}>
-          <Rig view={view.current} onMeasure={debug ? setMeasure : undefined} bubble={bubble} walker={walker} headM={headM} follow={room} />
+          <Rig view={view.current} onMeasure={debug ? setMeasure : undefined} bubble={bubble} walker={walker} headM={headM} follow={room} avatarOpen={avatarOpen} />
           {room && (
             <Gestures
               view={view.current}
@@ -212,6 +216,7 @@ export default function Scene({
               canWalk={!!sheets.walk}
               testBox={testBox}
               onOpen={(name) => onOpen?.(name)}
+              onAvatar={(open) => onAvatar?.(open)}
               headM={headM}
               editing={editing}
               onPick={(p) => onPick?.(p)}
@@ -288,6 +293,7 @@ function Rig({
   walker,
   headM,
   follow,
+  avatarOpen,
 }: {
   view: View;
   onMeasure?: (m: Measure) => void;
@@ -295,6 +301,7 @@ function Rig({
   walker: Walker;
   headM: number;
   follow: boolean;
+  avatarOpen: boolean;
 }) {
   const camera = useThree((s) => s.camera) as OrthographicCamera;
   const size = useThree((s) => s.size);
@@ -333,6 +340,18 @@ function Rig({
       onMeasure({ k, angle: (Math.atan2(Math.abs(by - ay), Math.abs(bx - ax)) * 180) / Math.PI, personPx: feet - top });
     }
   }, [camera, size.width, size.height, invalidate, onMeasure, view]);
+
+  // My Avatar closed (its [ x ], a swipe, the avatar tapped again): ease back out (03d2)
+  const wasOpen = useRef(avatarOpen);
+  useEffect(() => {
+    if (wasOpen.current && !avatarOpen && view.focused) {
+      const k = pxPerMeter(size.width, size.height);
+      view.focused = false;
+      view.moveTo(1, [0, 0], size.width / 2 / k, size.height / 2 / k);
+      invalidate();
+    }
+    wasOpen.current = avatarOpen;
+  }, [avatarOpen, view, size.width, size.height, invalidate]);
 
   const headPoint = useMemo(() => new Vector3(), []);
   useFrame(() => {
@@ -385,6 +404,7 @@ function Gestures({
   canWalk,
   testBox,
   onOpen,
+  onAvatar,
   headM,
   editing,
   onPick,
@@ -398,6 +418,7 @@ function Gestures({
   canWalk: boolean;
   testBox: React.RefObject<Mesh | null>;
   onOpen: (name: string) => void;
+  onAvatar: (open: boolean) => void;
   headM: number;
   editing: boolean;
   onPick: (p: ScenePick) => void;
@@ -408,8 +429,8 @@ function Gestures({
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
-  const latest = useRef({ editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen });
-  latest.current = { editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen };
+  const latest = useRef({ editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen, onAvatar });
+  latest.current = { editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen, onAvatar };
 
   useEffect(() => {
     const el = gl.domElement;
@@ -545,7 +566,7 @@ function Gestures({
     const hitPoint = new Vector3();
 
     function picked(e: PointerEvent) {
-      const { editing, onPick, headM, size, walkGrid, canWalk, onOpen } = latest.current;
+      const { editing, onPick, headM, size, walkGrid, canWalk, onOpen, onAvatar } = latest.current;
       const player = walker.pos;
       const [x, y] = local(e);
       ndc.set((x / size.width) * 2 - 1, -(y / size.height) * 2 + 1);
@@ -577,8 +598,13 @@ function Gestures({
           view.moveTo(1, [0, 0], f.halfW, f.halfH);
         } else {
           view.focused = true;
-          view.moveTo(MOVES.focus_zoom, project([player[0], headM * 0.55, player[1]]), f.halfW, f.halfH);
+          const [px, py] = project([player[0], headM * 0.55, player[1]]);
+          // My Avatar opens with this zoom: frame the avatar in the room left clear by the panel (03d2)
+          const [fx, fy] = editing ? [0.5, 0.5] : f.width <= f.height ? MOVES.my_avatar_frame.portrait : MOVES.my_avatar_frame.landscape;
+          const s = f.k * MOVES.focus_zoom;
+          view.moveTo(MOVES.focus_zoom, [px - ((fx - 0.5) * f.width) / s, py + ((fy - 0.5) * f.height) / s], f.halfW, f.halfH);
         }
+        if (!editing) onAvatar(view.focused); // My Avatar opens with the zoom, closes with it (03d2)
         invalidate();
         return;
       }

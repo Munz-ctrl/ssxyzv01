@@ -1,24 +1,17 @@
 import { useState } from 'react';
-import { heightLabel } from '../../shared/height';
-import { gpsOn, setGps, type ActiveAvatar, type WalkRequest } from '../lib/data';
+import { gpsOn, setGps } from '../lib/data';
 import { setSoundOn, soundOn } from '../lib/sfx';
 import { CloseX } from './Sheet';
 
 // The two square buttons under the corner text: `?` help and the gear for settings. Both are
-// placeholders for now. Settings also keeps what used to live in the vault: the avatar row
-// (until 03d builds My Avatar), location (03b: live GPS sent with each input), sound, and sign out.
+// placeholders for now. Settings: location (03b: live GPS sent with each input), sound, and sign
+// out. The avatar and walk rows moved to My Avatar (03d2).
 
 export type Corner = 'help' | 'settings';
 
 interface Props {
   open: Corner | null;
   onOpen: (c: Corner | null) => void;
-  avatar: ActiveAvatar | null;
-  avatarWorking: boolean;
-  onMakeAvatar: () => void;
-  // temporary (03d): the walk animation request lives here until My Avatar > Enhance (03d2)
-  walk: { live: boolean; request: WalkRequest | null; price: number; wallet: number } | null;
-  onRequestWalk: () => Promise<void>;
   signOut: () => void;
 }
 
@@ -35,57 +28,8 @@ function Gear() {
   );
 }
 
-const hoursLeft = (iso: string | null) => (iso ? Math.max(1, Math.ceil((new Date(iso).getTime() - Date.now()) / 3600000)) : 72);
-
-export function CornerMenu({ open, onOpen, avatar, avatarWorking, onMakeAvatar, walk, onRequestWalk, signOut }: Props) {
+export function CornerMenu({ open, onOpen, signOut }: Props) {
   const [sound, setSound] = useState(soundOn);
-  const [walkAsk, setWalkAsk] = useState<'idle' | 'confirm' | 'busy'>('idle');
-  const [walkError, setWalkError] = useState('');
-
-  const buyWalk = async () => {
-    setWalkAsk('busy');
-    setWalkError('');
-    try {
-      await onRequestWalk();
-    } catch (err) {
-      setWalkError(err instanceof Error ? err.message : 'something broke. try again.');
-    } finally {
-      setWalkAsk('idle');
-    }
-  };
-
-  const walkRow = () => {
-    if (!walk || !avatar) return null;
-    let state: React.ReactNode;
-    if (walk.live) state = <span className="empty">yours</span>;
-    else if (walk.request?.status === 'requested') state = <span className="empty">ready within {hoursLeft(walk.request.due_at)} h</span>;
-    else if (walk.request?.status === 'refunded') state = <span className="empty">refunded, still on its way</span>;
-    else if (walkAsk === 'confirm')
-      state = (
-        <span>
-          hold {walk.price} 🧊?{' '}
-          <button className="btn" onClick={() => void buyWalk()}>
-            [ yes ]
-          </button>
-          <button className="btn" onClick={() => setWalkAsk('idle')}>
-            [ no ]
-          </button>
-        </span>
-      );
-    else
-      state = (
-        <button className="btn" disabled={walkAsk === 'busy' || walk.wallet < walk.price} onClick={() => setWalkAsk('confirm')}>
-          {walkAsk === 'busy' ? '[ ... ]' : `[ ${walk.price} 🧊 ]`}
-        </button>
-      );
-    return (
-      <div className="pop-row">
-        <span>walk animation </span>
-        {state}
-        {walkError && <span className="error"> {walkError}</span>}
-      </div>
-    );
-  };
   const [leaving, setLeaving] = useState(false);
   const [gps, setGpsState] = useState<'on' | 'off' | 'asking' | 'blocked'>(gpsOn() ? 'on' : 'off');
 
@@ -132,20 +76,6 @@ export function CornerMenu({ open, onOpen, avatar, avatarWorking, onMakeAvatar, 
             <CloseX onClose={() => onOpen(null)} />
           </div>
           <p className="empty">coming soon</p>
-          <div className="pop-row">
-            <span>
-              avatar{' '}
-              <span className="empty">
-                {avatarWorking ? 'making yours...' : avatar ? `yours, ${heightLabel(avatar.heightM)}` : 'placeholder'}
-              </span>
-            </span>
-            {!avatarWorking && (
-              <button className="btn" onClick={onMakeAvatar}>
-                [ make my avatar ]
-              </button>
-            )}
-          </div>
-          {walkRow()}
           <div className="pop-row">
             <button className="link" onClick={toggleGps}>
               location: {gps === 'asking' ? 'asking...' : gps === 'on' ? 'on' : 'off'}

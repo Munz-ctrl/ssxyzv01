@@ -23,7 +23,12 @@
     "ease_seconds": 0.6,
     "edit_hold_seconds": 3,
     "edit_hold_slop_px": 10,
-    "hold_note": "Press and hold the room this long (not moving more than the slop) to enter edit mode."
+    "hold_note": "Press and hold the room this long (not moving more than the slop) to enter edit mode.",
+    "my_avatar_frame": {
+      "portrait": [0.5, 0.62],
+      "landscape": [0.29, 0.5]
+    },
+    "my_avatar_note": "Where the focused avatar's middle sits on screen (fractions of width, height) while My Avatar is open: portrait between the top and bottom blocks, landscape left of the right panel."
   },
   "room": {
     "size_m": [

@@ -4,7 +4,6 @@ import cubeRules from '../config/cubes.json';
 import { VERSION_LINE } from './config';
 import { levelFor } from '../shared/level';
 import { applyWallOps, setTexture, type Edge, type Room, type SurfaceTarget, type WallOp } from '../shared/room';
-import { AvatarMaker } from './components/AvatarMaker';
 import { CornerMenu, type Corner } from './components/CornerMenu';
 import { Nav, type Window } from './components/Nav';
 import { RewardOverlay, rewardFrom, type Reward } from './components/RewardOverlay';
@@ -13,6 +12,8 @@ import { CloseX, Sheet } from './components/Sheet';
 import {
   animationNews,
   avatarStatus,
+  chooseAvatar,
+  presetUrl,
   type ApiResult,
   describeSurface,
   discardAvatar,
@@ -36,6 +37,7 @@ import { History } from './screens/History';
 import { Home, readDraft } from './screens/Home';
 import { Memory } from './screens/Memory';
 import { MissionCenter } from './screens/MissionCenter';
+import { MyAvatar, type AvatarChoice } from './screens/MyAvatar';
 import { Reset } from './screens/Reset';
 import { ROOM_RULES, type ScenePick } from './scene/camera';
 
@@ -92,6 +94,8 @@ export function App() {
   const [making, setMaking] = useState(false);
   const [avatarNote, setAvatarNote] = useState('');
   const [reviewing, setReviewing] = useState(false);
+  // a belt pick shows in the room at once, before the server and the reload catch up (03d2)
+  const [picked, setPicked] = useState<{ url: string; heightM: number } | null>(null);
 
   // room edit mode (brief 02d)
   const [editing, setEditing] = useState(false);
@@ -381,6 +385,27 @@ export function App() {
     setPanel('avatar');
   }
 
+  // My Avatar (03d2): the avatar tap opens it with the zoom; closing it eases the camera back
+  const avatarTapped = useCallback((open: boolean) => {
+    setMaking(false);
+    setCorner(null);
+    setInputOpen(false);
+    setPanel(open ? 'avatar' : 'default');
+  }, []);
+
+  async function switchAvatar(choice: AvatarChoice) {
+    const url = 'preset' in choice ? presetUrl(choice.preset) : choice.avatar.url;
+    setPicked({ url, heightM: 'preset' in choice ? 1.8 : choice.avatar.heightM });
+    try {
+      await chooseAvatar('preset' in choice ? { preset: choice.preset } : { avatar_id: choice.avatar.id });
+      await refresh();
+    } catch (err) {
+      setAvatarNote(message(err));
+    } finally {
+      setPicked(null);
+    }
+  }
+
   function toggleWindow(w: Window) {
     setCorner(null);
     setInputOpen(false);
@@ -456,15 +481,18 @@ export function App() {
 
   // one window slot: input wins it, then the open window (landscape defaults to the mission center)
   const slot: Panel = editing ? null : inputOpen ? null : panel === 'default' ? (landscape ? 'missions' : null) : panel;
-  const plusShown = !editing && !inputOpen && (landscape || !slot);
+  // landscape keeps [ + ] beside a panel, except My Avatar: there it would sit on the zoomed avatar
+  const plusShown = !editing && !inputOpen && (landscape ? slot !== 'avatar' : !slot);
   const avatarSheet = slot === 'avatar' && game;
+  // who stands in the room: a belt pick on its way, your active avatar, a preset, or the placeholder
+  const standing = picked ?? (avatar ? { url: avatar.url, heightM: avatar.heightM } : game?.preset ? { url: presetUrl(game.preset), heightM: 1.8 } : null);
 
   return (
     <Shell
       room
       scene={{
-        avatarUrl: avatar?.url,
-        avatarHeight: avatar?.heightM,
+        avatarUrl: standing?.url,
+        avatarHeight: standing?.heightM,
         working: !!avatarJob,
         layout: room ?? undefined,
         textures,
@@ -473,7 +501,9 @@ export function App() {
         selected: selection,
         onPick: pick,
         onHoldEdit: game && room ? enterEdit : undefined,
-        sheets: game?.sheets,
+        sheets: picked ? {} : game?.sheets,
+        onAvatar: game ? avatarTapped : undefined,
+        avatarOpen: slot === 'avatar',
         onOpen: setOpened,
         opened: opened && !editing && !slot ? opened : null,
         onCloseObject: () => setOpened(null),
@@ -484,11 +514,6 @@ export function App() {
           <CornerMenu
             open={corner}
             onOpen={setCorner}
-            avatar={avatar}
-            avatarWorking={!!avatarJob}
-            onMakeAvatar={openAvatarMaker}
-            walk={game ? { live: !!game.sheets.walk, request: game.walkRequest, price: cubeRules.costs.walk_animation, wallet: game.wallet } : null}
-            onRequestWalk={askWalk}
             signOut={signOut}
           />
         ) : null
@@ -522,13 +547,18 @@ export function App() {
         {game && slot === 'memory' && <Memory game={game} onChanged={refresh} onClose={() => setPanel(null)} />}
         {game && slot === 'history' && <History game={game} onClose={() => setPanel(null)} />}
         {avatarSheet && (
-          <Sheet title="avatar" onClose={() => setPanel('default')}>
-            {making && !avatarJob ? (
-              <AvatarMaker free={game.avatarCount === 0} wallet={game.wallet} onStarted={avatarStarted} onCancel={() => setPanel('default')} />
-            ) : (
-              <p className="empty">{avatarJob ? 'making yours...' : 'done.'}</p>
-            )}
-          </Sheet>
+          <MyAvatar
+            game={game}
+            start={making ? 'new' : 'home'}
+            working={!!avatarJob}
+            onClose={() => setPanel('default')}
+            onDone={showReward}
+            onChanged={refresh}
+            onSwitch={(c) => void switchAvatar(c)}
+            onStarted={avatarStarted}
+            walk={{ live: !!game.sheets.walk, request: game.walkRequest, price: cubeRules.costs.walk_animation, wallet: game.wallet }}
+            onRequestWalk={askWalk}
+          />
         )}
         {!editing && !slot && !inputOpen && (unreviewed || avatarNote) && (
           <div className="review">
