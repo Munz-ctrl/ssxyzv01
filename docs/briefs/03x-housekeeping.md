@@ -1,0 +1,15 @@
+# Brief 03x: housekeeping (after 03c and 03d)
+
+Small fixes collected Dec 5. Code items first; then a checklist Munzir does outside the code.
+
+## Code
+1. **Keep search engines off the app.** Add `<meta name="robots" content="noindex, nofollow">` to the app's `index.html` and a `public/robots.txt` that disallows everything except `/portfolio` and `/munzir` (the portfolio stays findable).
+2. **Old portfolio links.** Redirect `/apps/portfolio/*` to `/portfolio` in `vercel.json` (permanent), so old shared links keep working.
+3. **Email sender check.** If `SMTP` / Resend is configured in Supabase, nothing to do. If not, the walk-request email from 03d falls back to the admin page only; log which one is active.
+
+## Munzir's checklist (not code)
+- [ ] Custom email sender (Resend) in Supabase, so outside testers get their confirmation email. Then raise Authentication > Rate Limits.
+- [ ] Pick 3 to 5 people to test once 03c and 03d are live.
+- [ ] The honest check: after a week of use, "what did Sunsex give me that a Claude chat didn't?"
+
+Not here on purpose: the farming guard and all pricing wait for the economy session (`docs/ECONOMY.md`). The real-vs-imagined look and boxes as the reward moment belong to 03f (items).
