@@ -1,7 +1,14 @@
 {
   "note": "Universal warm-ups, seeded for every player as kind daily, universal true. Each can be checked once per day and pays daily_warmup.cubes from cubes.json.",
-  "universal": ["get out of bed", "brush teeth", "drink water", "take 3 deep breaths", "make your bed"],
+  "universal": [
+    "get out of bed",
+    "brush teeth",
+    "drink water",
+    "take 3 deep breaths",
+    "make your bed"
+  ],
   "custom_max": 3,
   "today_max": 4,
-  "notes_per_mission_max": 20
+  "notes_per_mission_max": 20,
+  "player_max": 10
 }

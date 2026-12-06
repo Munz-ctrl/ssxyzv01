@@ -22,6 +22,7 @@ You get the player's memory, all their open missions (each with a ref like `m4`,
 - `done`: the player says mission `ref` is finished (a main, sub, today item or custom daily for today). Only when they clearly did it.
 - `add_daily`: a custom daily warm-up. `title`, `tier` (tiny or small).
 - `retire`: mission `ref` no longer applies (they gave up the goal, found another way, a custom daily stopped making sense). Never retire universal dailies.
+- `set_tier`: mission `ref` has `tier: null` (the player added it by hand, or it is older than tiers): give it a `tier`. Do this for every unsized main and sub you are shown.
 - `set_today`: replace the Today list with `items`: up to 4 `{ title, tier, ref }`, where `ref` is the main the item serves (or null). Only when the input changes what makes sense today.
 
 ## Tiers

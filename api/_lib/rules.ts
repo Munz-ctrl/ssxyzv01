@@ -28,6 +28,7 @@ export interface Dailies {
   custom_max: number;
   today_max: number;
   notes_per_mission_max: number;
+  player_max: number; // custom dailies the player may add by hand (03c)
 }
 
 let rules: CubeRules | null = null;

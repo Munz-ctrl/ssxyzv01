@@ -14,7 +14,7 @@ import { TIERS, type Dailies, type Tier } from './rules.js';
 
 const Item = z.object({ title: z.string(), tier: z.enum(TIERS) });
 const Edit = z.object({
-  op: z.enum(['create_main', 'add_sub', 'reorder_subs', 'note', 'done', 'add_daily', 'retire', 'set_today']),
+  op: z.enum(['create_main', 'add_sub', 'reorder_subs', 'note', 'done', 'add_daily', 'retire', 'set_today', 'set_tier']),
   ref: z.string().nullable(),
   refs: z.array(z.string()).nullable(),
   title: z.string().nullable(),
@@ -102,6 +102,7 @@ export interface MissionInsert {
 export interface MissionPlan {
   inserts: MissionInsert[];
   sorts: { id: string; sort: number }[];
+  tiers: { id: string; tier: Tier }[];
   notes: { id: string; notes: MissionNote[] }[];
   drops: string[];
   done: string[];
@@ -133,6 +134,7 @@ export function planMissions(
   const plan: MissionPlan = {
     inserts: [],
     sorts: [],
+    tiers: [],
     notes: [],
     drops: [],
     done: [],
@@ -166,7 +168,7 @@ export function planMissions(
     const title = clip(e.title, TITLE_MAX);
     const target = e.ref ? byRef.get(e.ref) : undefined;
     const skip = (why: string) => plan.skipped.push(`${e.op} ${e.ref ?? title}: ${why}`);
-    const needTarget = ['add_sub', 'reorder_subs', 'note', 'done', 'retire'].includes(e.op);
+    const needTarget = ['add_sub', 'reorder_subs', 'note', 'done', 'retire', 'set_tier'].includes(e.op);
     if (needTarget && (!target || gone.has(target.id))) {
       skip('unknown ref');
       continue;
@@ -296,6 +298,17 @@ export function planMissions(
         plan.log.push(`retire "${m.title}"`);
         break;
       }
+      case 'set_tier': {
+        // only missions without a size yet: added by the player (03c) or made before tiers
+        const m = target!;
+        if (m.tier || !e.tier || m.kind === 'daily' || plan.tiers.some((t) => t.id === m.id)) {
+          skip(m.tier ? 'already sized' : 'no tier');
+          break;
+        }
+        plan.tiers.push({ id: m.id, tier: e.tier });
+        plan.log.push(`size "${m.title}" ${e.tier}`);
+        break;
+      }
       case 'set_today': {
         const items = (e.items ?? [])
           .map((it) => ({ title: clip(it.title, TITLE_MAX), tier: it.tier, serves: it.ref ? byRef.get(it.ref) : undefined }))
@@ -328,6 +341,9 @@ export async function applyMissions(db: SupabaseClient, userId: string, plan: Mi
     // mains first, so subs and today items can point at them
     const order = [...plan.inserts].sort((a, b) => Number(a.kind !== 'main') - Number(b.kind !== 'main'));
     must(await db.from('ssx_missions').insert(order.map((m) => ({ ...m, user_id: userId, status: 'open' }))), 'mission insert');
+  }
+  for (const t of plan.tiers) {
+    must(await db.from('ssx_missions').update({ tier: t.tier }).eq('id', t.id).eq('user_id', userId).is('tier', null), 'mission tier');
   }
   for (const s of plan.sorts) {
     must(await db.from('ssx_missions').update({ sort: s.sort }).eq('id', s.id).eq('user_id', userId), 'mission sort');

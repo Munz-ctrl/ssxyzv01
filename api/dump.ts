@@ -244,8 +244,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     receipt.capReached ||= account.capped;
     if (location) receipt.location = { city: location.city, cubes: gpsCubes };
 
-    // 5. save the hidden response and what the sorter decided
+    // 5. save the hidden response and what the sorter decided. Input History (03c) shows the
+    // mission lines exactly as the receipt had them.
     const response = real ? plainLine(sorted?.response) : null;
+    const lines = buildReceipt(receipt);
+    if (results.missions && typeof results.missions === 'object') {
+      (results.missions as Record<string, unknown>).lines = lines.filter((l) => l.kind === 'mission').map((l) => l.text);
+    }
     try {
       must(
         await db
@@ -263,7 +268,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       fail('saving the response', err);
     }
 
-    return reply(receipt, missionAward + account.total);
+    return reply(lines, missionAward + account.total);
   } catch (err) {
     console.error('[dump] failed:', err instanceof Error ? err.message : 'unknown');
     return res.status(500).json({ error: 'something broke. your dump was not lost if it was saved.' });
