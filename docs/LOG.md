@@ -2,12 +2,12 @@
 
 Newest first.
 
-## 2026-12-05: brief 03d, walking and animations (built, not deployed, migration not applied)
+## 2026-12-05: brief 03d, walking and animations (built, migration applied, not deployed)
 
 `npm run build` and `npm run typecheck` pass. 135 tests pass, 28 of them new (`shared/walk.test.ts`, `api/_lib/sheets.test.ts`, `api/_lib/animations.test.ts`, plus `src/scene/camera.test.ts`). Everything below was checked in a mocked session with the real legacy sheets. **Nothing has run against the real database yet.**
 
 **Waiting on Munzir for:**
-1. Apply `supabase/migrations/20261205_03d_animations.sql`. Until then the room uses the still avatar and the glitch move, and the walk row and admin page fail quietly.
+1. ~~Apply `supabase/migrations/20261205_03d_animations.sql`.~~ **Applied** by Claude on 2026-12-05 at Munzir's request in chat. Checked: `ssx_animations` has its 17 columns, row level security is on, the `own animations read` select policy and both indexes exist.
 2. Set `ADMIN_USER_IDS` in Vercel (your user id, comma separated for more), then push and deploy.
 3. Optional email: set `RESEND_API_KEY` and `ADMIN_EMAIL` (and `RESEND_FROM` once a domain is verified). Without them a new request is logged and waits on `/admin`.
 4. **First test (brief section 6):** open `/admin`, then `upload for any avatar` > your avatar > `walk` > `assets-src/animations/munz-legacy/walk.png` > `publish`. Do the same with `idle` and `idle.png`. The fit on these exact files is tested (walk: scale 1.142, feet rise or sink 28 px, under the 40 px limit), but the live upload has not run.
@@ -18,7 +18,7 @@ Newest first.
 | --- | --- |
 | No sheet: tapping tiles glitches the avatar around the room, around walls, never through them | yes (mocked): RGB split, scanline jitter and flicker, out + in in 280 ms plus a 160 ms settle, and a soft crackle. Only reachable tiles count: a tap past a wall goes there only if a way round exists, otherwise to the nearest reachable tile (`03d-glitch-strip.png`, `03d-glitch-2-wall.png`) |
 | Legacy sheets: walks smoothly in all 8 directions, feet planted, idles facing the last direction | yes (mocked, `03d-walk-strip-a/b.png`): 1.4 m/s along an A* path round the open end of a wall, with the walk row matching each step's screen direction, then idle in 4 directions. Feet stay on the tile; see "per-row baselines" below |
-| A walk request holds the cubes, shows 72 h, appears on `/admin`; an upload makes it live; an expired request refunds | logic tested (`animations.test.ts`) and screens mocked (`03d-settings-request.png`, `03d-admin.png`). Real database: pending the migration |
+| A walk request holds the cubes, shows 72 h, appears on `/admin`; an upload makes it live; an expired request refunds | logic tested (`animations.test.ts`) and screens mocked (`03d-settings-request.png`, `03d-admin.png`). Real database: table ready, pending a deploy |
 | Tests for the pathfinder, the fit and the refund; build passes | yes |
 | Log with a frame strip of the walk | `docs/screens/03d-walk-strip-a.png`, `03d-walk-strip-b.png`, `03d-glitch-strip.png` |
 
