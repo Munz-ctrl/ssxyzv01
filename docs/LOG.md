@@ -2,6 +2,50 @@
 
 Newest first.
 
+## 2026-12-05: brief 03d, walking and animations (built, not deployed, migration not applied)
+
+`npm run build` and `npm run typecheck` pass. 135 tests pass, 28 of them new (`shared/walk.test.ts`, `api/_lib/sheets.test.ts`, `api/_lib/animations.test.ts`, plus `src/scene/camera.test.ts`). Everything below was checked in a mocked session with the real legacy sheets. **Nothing has run against the real database yet.**
+
+**Waiting on Munzir for:**
+1. Apply `supabase/migrations/20261205_03d_animations.sql`. Until then the room uses the still avatar and the glitch move, and the walk row and admin page fail quietly.
+2. Set `ADMIN_USER_IDS` in Vercel (your user id, comma separated for more), then push and deploy.
+3. Optional email: set `RESEND_API_KEY` and `ADMIN_EMAIL` (and `RESEND_FROM` once a domain is verified). Without them a new request is logged and waits on `/admin`.
+4. **First test (brief section 6):** open `/admin`, then `upload for any avatar` > your avatar > `walk` > `assets-src/animations/munz-legacy/walk.png` > `publish`. Do the same with `idle` and `idle.png`. The fit on these exact files is tested (walk: scale 1.142, feet rise or sink 28 px, under the 40 px limit), but the live upload has not run.
+
+**Done when**
+
+| Check | Result |
+| --- | --- |
+| No sheet: tapping tiles glitches the avatar around the room, around walls, never through them | yes (mocked): RGB split, scanline jitter and flicker, out + in in 280 ms plus a 160 ms settle, and a soft crackle. Only reachable tiles count: a tap past a wall goes there only if a way round exists, otherwise to the nearest reachable tile (`03d-glitch-strip.png`, `03d-glitch-2-wall.png`) |
+| Legacy sheets: walks smoothly in all 8 directions, feet planted, idles facing the last direction | yes (mocked, `03d-walk-strip-a/b.png`): 1.4 m/s along an A* path round the open end of a wall, with the walk row matching each step's screen direction, then idle in 4 directions. Feet stay on the tile; see "per-row baselines" below |
+| A walk request holds the cubes, shows 72 h, appears on `/admin`; an upload makes it live; an expired request refunds | logic tested (`animations.test.ts`) and screens mocked (`03d-settings-request.png`, `03d-admin.png`). Real database: pending the migration |
+| Tests for the pathfinder, the fit and the refund; build passes | yes |
+| Log with a frame strip of the walk | `docs/screens/03d-walk-strip-a.png`, `03d-walk-strip-b.png`, `03d-glitch-strip.png` |
+
+**What was built**
+- **Tap to move** (`shared/walk.ts`, `src/scene/Player.tsx`): the room is a 6 x 6 tile grid and every wall segment blocks its edge. A* runs in 8 directions with no corner cutting (a diagonal needs both L routes open). `destination` picks the nearest reachable free tile for a blocked tap. Tapping during a move retargets from the tile being stepped into. Tapping the avatar still zooms (02d).
+- **Camera**: no auto-follow. When zoomed in and the moving avatar nears the screen edge, the camera eases to keep it in view.
+- **Clickable objects**: the 02b test box stands at tile (1, 4) (`config/animation.json` `test_object`, set it to null to hide it), with a white outline and a soft halo. Tapping it walks or glitches to the nearest open side, faces it, then opens a small `test box / coming soon` panel.
+- **Sprites**: one shader draws the still PNG or a sheet cell, with the glitch built in. Idle ping-pongs at 4 fps and walk loops at 12 fps (`config/animation.json`). Same feet anchor and the same 3D shadow (the shadow fades with the glitch).
+- **`ssx_animations`** (migration): the brief's columns, plus `refunded_at` and `announced_at`. Players have own-row select; all writes go through `/api`.
+- **`POST /api/animation`**: `request` (walk only, `costs.walk_animation` = 2000) adds a hold row of -2000 (`animation_hold`) and a `requested` row due in 72 h, and notifies Munzir. `news` runs on each load: it refunds overdue requests and returns overlay lines (`your walk is ready`, or `walk request refunded` with `+2000 cubes back`), each shown once.
+- **`POST /api/admin`** and the **`/admin` page**: a plain 404 for anyone not in `ADMIN_USER_IDS`. It lists open requests with time left, offers `upload for any avatar` and shows live sheets. Uploads go straight to storage through a signed slot (sheets are up to 8 MB, past Vercel's 4.5 MB body limit). The server then checks size, grid, alpha and drift, fits the sheet, and shows a preview of the sheet cycling through every direction on a tile with the ankle cross. `publish` fits again on the server; it never trusts the client's numbers.
+- **Settings row** (temporary until 03d2): `walk animation [ 2000 🧊 ]` > `hold 2000 🧊? [ yes ] [ no ]` > `ready within N h`, or `refunded, still on its way`, or `yours`.
+
+**Decisions** (please check)
+- **Per-row baselines.** ANIMATION.md says one transform per sheet. Measured, the Munz walk rows sit up to 45 px apart vertically (`down` stands about 720 px into its cell, `up` about 675 px), so one transform would float some directions. The fit keeps **one scale for the whole sheet** (from the first `down` frame) and adds **one offset per row**, which moves that row's median ankle onto the down row's. Frames inside a row are never adjusted, so the bob survives. Drift is measured as rise and sink inside a row; sideways movement is a stride, so it is left out.
+- **Legacy sheets that are not a whole number of cells** (walk 5080 x 6354, idle 1898 x 3163) are accepted with a warning. Cells are read as width / cols. Template sheets are exact.
+- **Off-screen tiles are not walkable.** The 1x camera never pans (02d), and in portrait six corner tiles fall off screen ((0,4), (0,5), (1,5), (4,0), (5,0), (5,1) at 390 x 844), so they count as blocked. In landscape the whole room is walkable.
+- **Wall cutaway rule changed** (`Walls.tsx`). A wall is cut only when it stands in front of the avatar along its own facing. Before, any wall nearer the camera was cut, which cut the back walls once the avatar walked into the corner.
+- **Refunds never count as earned**: the `animation_refund` reason is left out of lifetime cubes (level) and the daily cap. The hold is a normal spend.
+- A refunded request stays open for an upload (ANIMATION.md) and blocks a second request for the same avatar. A late upload still makes it live, for free.
+- Only `walk` can be requested. The admin can upload `idle`, `walk` and `custom` sheets (custom: name, cols, rows and fps); the room plays idle and walk only for now.
+
+**Still open**
+- **Landscape**: the mission center panel covers the right part of the room, so the avatar can walk under it. Needs a layout call (shift the room left in landscape, or block those tiles).
+- The legacy walk's `up` and `down-right` rows look almost the same as others on the sheet (it is the old game's art). Worth a look once it runs live.
+- The glitch timing and the walk feel were judged from headless screenshots only, not on a phone.
+
 ## 2026-12-05: brief 03c, the three windows (built, not deployed)
 
 **Memory migration skipped.** Munzir chose to start fresh instead of moving old inputs into memory. The `--apply --force` run that was stopped halfway was undone: memory is back to the one entry from the live 03b input (`in philly`). `scripts/migrate-memory.ts` stays in the repo, unused.
