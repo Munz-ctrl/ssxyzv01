@@ -3,11 +3,10 @@
 Small fixes collected Dec 5. Code items first; then a checklist Munzir does outside the code.
 
 ## Code
-1. **Keep search engines off the app.** Add `<meta name="robots" content="noindex, nofollow">` to the app's `index.html` and a `public/robots.txt` that disallows everything except `/portfolio` and `/munzir` (the portfolio stays findable).
-2. **Old portfolio links.** Redirect `/apps/portfolio/*` to `/portfolio` in `vercel.json` (permanent), so old shared links keep working.
-3. **Email sender check.** If `SMTP` / Resend is configured in Supabase, nothing to do. If not, the walk-request email from 03d falls back to the admin page only; log which one is active.
+1. **Old portfolio links.** Redirect `/apps/portfolio/*` to `/portfolio` in `vercel.json` (permanent), so old shared links keep working.
+2. **Email sender check.** If `SMTP` / Resend is configured in Supabase, nothing to do. If not, the walk-request email from 03d falls back to the admin page only; log which one is active.
 
-4. **Quiet location log (map backend, no map yet).** New `ssx_location_log`: `user_id, dump_id, lat, lng, city, source (text | gps), at`. The locator writes a row whenever it resolves a place. Memory entries and objects can point at a log row later, so iso memories tie to places and dates. A map viewer (Leaflet, like the legacy map) comes later.
+3. **Quiet location log (map backend, no map yet).** New `ssx_location_log`: `user_id, dump_id, lat, lng, city, source (text | gps), at`. The locator writes a row whenever it resolves a place. Memory entries and objects can point at a log row later, so iso memories tie to places and dates. A map viewer (Leaflet, like the legacy map) comes later.
 
 ## Munzir's checklist (not code)
 - [ ] Custom email sender (Resend) in Supabase, so outside testers get their confirmation email. Then raise Authentication > Rate Limits.
