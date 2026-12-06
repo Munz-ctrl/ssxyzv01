@@ -2,12 +2,12 @@
 
 Newest first.
 
-## 2026-12-05: brief 03d2, My Avatar (built, migration not applied, not deployed)
+## 2026-12-05: brief 03d2, My Avatar (built, migration applied, not deployed)
 
 `npm run typecheck` and `npm run build` pass. 146 tests pass, 9 of them new (`api/_lib/profile.test.ts` plus 4 more in `createAvatar.test.ts`). Checked in a mocked session in headless Chrome at 390 x 844 and 844 x 390. Screens are in `docs/screens/03d2-*.png`. **Nothing has run against the real database or Replicate yet.**
 
 **Waiting on Munzir for:**
-1. Apply `supabase/migrations/20261206_03d2_my_avatar.sql`. It adds `ssx_avatars.verified` and `parent_id`, `ssx_profiles.active_preset`, and a unique index so each profile question pays once. Until it is applied the app still runs: the server drops the new columns on write, and the client reads without them. Presets then don't stick after a reload, and nothing shows as verified.
+1. ~~Apply `supabase/migrations/20261206_03d2_my_avatar.sql`.~~ **Applied** by Claude on 2026-12-05 at Munzir's request in chat. Checked: `ssx_avatars.verified` (boolean, not null, default false) and `parent_id` (foreign key to `ssx_avatars`, on delete set null), `ssx_profiles.active_preset`, and the unique partial index `ssx_ledger_profile_once` all exist; row level security is still on for all three tables. No duplicate `profile_q` rows existed before the index. It adds `ssx_avatars.verified` and `parent_id`, `ssx_profiles.active_preset`, and a unique index so each profile question pays once. The fallbacks for running without it stay in the code, harmless.
 2. Still open from 03d: `ADMIN_USER_IDS` in Vercel, then deploy.
 
 **What works (mocked):**
