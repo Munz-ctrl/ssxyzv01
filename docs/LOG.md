@@ -2,6 +2,26 @@
 
 Newest first.
 
+## 2026-12-05: brief 03y2, movement tweaks (built, not deployed)
+
+`npm run typecheck` and `npm run build` pass. 151 tests pass, 5 of them new (straight lines in `shared/walk.test.ts`). Checked in a mocked session in headless Chrome at 390 x 844. Screens are in `docs/screens/03y2-*.png`; the trail pictures stack frames of one walk. **Not checked on a real phone**: speed, lag and touch feel need your hands after a deploy.
+
+1. **Faster walk.** `speed_m_per_s` is now 2.2 (`config/animation.json`). The walk sheet plays at `speed / sheet_speed_m_per_s` (1.4, the speed the legacy sheet was drawn for), so its 12 fps becomes about 19 and the feet keep pace. Not watched with a real walk sheet; the mocked runs used the glitch move.
+2. **Camera follows (portrait).** Zoomed in, the camera eases after the walking avatar with a slight lag (`follow.lag_s` 0.3). It only moves once the avatar leaves a small dead zone, and it keeps easing for a second after the avatar stops (`03y2-follow-strip.png`). While My Avatar is open it holds the avatar at its framing spot instead of the centre. Landscape keeps the 03d rule: it moves only when the avatar nears the edge. A drag, pinch or wheel pauses follow until the next walk. The avatar-tap focus and the 02d zoom and pan are unchanged.
+3. **Straight lines.**
+   - **Open floor:** the avatar walks straight from where it is to the tile centre at any angle (`03y2-straight-trail*.png`). The facing row is the nearest of the 8 screen directions to each leg, so it changes only when the leg does.
+   - **Something in the way:** the A* path is smoothed. Every waypoint with a clear line to a later one is dropped, so corners take a few legs (`03y2-around-wall-trail.png`).
+   - **Clear line:** a line counts as clear when it keeps `walk.clearance_m` (0.2 m) from every wall segment and every item tile. The functions are `clearLine` and `smoothPath` in `shared/walk.ts`.
+   - **Glitch move:** it uses the same legs.
+   - **Changing course mid-walk:** a new tap starts from wherever the avatar is on its leg.
+4. **The avatar wins.** A tap inside the avatar's bounds on screen always picks it, before walls, objects or the floor behind it. The bounds run from feet to head, 0.28 m either side, plus a 0.08 m margin that is never less than 12 px (`avatar_tap` in `config/animation.json`). Taps on the head, chest, shin and just beside the feet all opened My Avatar.
+5. **The interface wins.** The canvas already listened only to its own element. The leak was the HUD: its text lines let taps through to the room. It now takes its own taps. Checked by counting walk sounds: none from taps on the HUD, on the level bar, inside an open sheet, from a drag that starts on a sheet and drifts onto the room, or from wheel scrolling over a sheet.
+
+**Decisions:**
+- **No follow at 1x.** The camera never leaves the 1x frame (02d), and at 1x the whole room is in it, so portrait follow does nothing until you zoom in. If you want the default view zoomed so that follow is always on, that is a new number in `config/camera.json`; say so.
+- My Avatar's middle band is clear on purpose, so a tap there still reaches the room.
+- Tapping the floor right behind the avatar now picks the avatar. That is the point of the rule, but it means you can't walk to a tile hidden behind your own body.
+
 ## 2026-12-05: brief 03d2, My Avatar (built, migration applied, not deployed)
 
 `npm run typecheck` and `npm run build` pass. 146 tests pass, 9 of them new (`api/_lib/profile.test.ts` plus 4 more in `createAvatar.test.ts`). Checked in a mocked session in headless Chrome at 390 x 844 and 844 x 390. Screens are in `docs/screens/03d2-*.png`. **Nothing has run against the real database or Replicate yet.**
