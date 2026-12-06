@@ -107,6 +107,34 @@ export function levelUp() {
   });
 }
 
+// A soft digital crackle for the glitch move (03d): a few clicks of filtered noise, under 0.2 s.
+export function glitch() {
+  const c = audio();
+  if (!c) return;
+  const t = c.currentTime;
+  const seconds = 0.18;
+  const buffer = c.createBuffer(1, Math.ceil(c.sampleRate * seconds), c.sampleRate);
+  const data = buffer.getChannelData(0);
+  // bursts of noise held in steps, like a signal dropping out
+  let v = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (i % 220 === 0) v = Math.random() < 0.55 ? Math.random() * 2 - 1 : 0;
+    data[i] = v;
+  }
+  const src = c.createBufferSource();
+  src.buffer = buffer;
+  const filter = c.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(1800, t);
+  filter.frequency.exponentialRampToValueAtTime(700, t + seconds);
+  filter.Q.value = 1.2;
+  const gain = c.createGain();
+  gain.gain.setValueAtTime(0.05, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+  src.connect(filter).connect(gain).connect(c.destination);
+  src.start(t);
+}
+
 // A dull low thump for a dump that earned nothing.
 export function thud() {
   const c = audio();

@@ -54,8 +54,10 @@ interface WallsProps {
   groupRef: React.RefObject<Group | null>;
 }
 
-// Walls on grid lines. A segment on the camera side of the player is cut down to a low stub so it
-// never hides the avatar (its real height stays in the data and goes to the bake).
+// Walls on grid lines. A segment between the camera and the player is cut down to a low stub so it
+// never hides the avatar (its real height stays in the data and goes to the bake). Since the player
+// walks (03d) that means in front of the player along the wall's own facing, not just nearer the
+// camera: a wall beside or behind the avatar (the back walls, when it stands in the corner) stays up.
 export function Walls({ room, textures, player, grid, selected, groupRef }: WallsProps) {
   const size = useThree((s) => s.size);
   const dpr = useThree((s) => s.viewport.dpr);
@@ -64,7 +66,8 @@ export function Walls({ room, textures, player, grid, selected, groupRef }: Wall
 
   const cut = (w: Wall) => {
     const [[x1, z1], [x2, z2]] = edgeEnds(w.edge);
-    return depthOf((x1 + x2) / 2, (z1 + z2) / 2) > playerDepth + 1e-6;
+    const inFront = w.edge[2] === 'x' ? (z1 - player[1]) * CDZ > 1e-6 : (x1 - player[0]) * CDX > 1e-6;
+    return inFront && depthOf((x1 + x2) / 2, (z1 + z2) / 2) > playerDepth + 1e-6;
   };
   const textureOf = (w: Wall) => w.texture ?? room.wall_texture;
   const runs = wallRuns(room.walls, (w) => ({ height: cut(w) ? ROOM.cutawayHeight : w.height, texture: textureOf(w) }));

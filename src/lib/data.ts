@@ -5,6 +5,7 @@ import { parseRoom, type Room, type SurfaceTarget, type WallOp } from '../../sha
 import { ROOM_RULES } from '../scene/camera';
 import cubeRules from '../../config/cubes.json';
 import { localDay, type ReceiptLine } from '../../shared/receipt';
+import { readFit, type Fit } from '../../shared/sheet';
 import { blockName, changesFrom } from './changes';
 import { supabase } from './supabase';
 
@@ -89,6 +90,23 @@ export interface Game {
   room: Room; // walls and surfaces (the default backdrops until the player edits)
   surfaceJob: string | null; // id of a texture job still working
   location: string; // corner text, '' when unknown (ssx_profiles.location arrives with 03b)
+  sheets: { idle?: SheetView; walk?: SheetView }; // the active avatar's live sprite sheets (03d)
+  walkRequest: WalkRequest | null; // the newest walk request for the active avatar that is not live yet
+}
+
+export interface SheetView {
+  url: string;
+  cols: number;
+  rows: number;
+  fps: number;
+  fit: Fit;
+}
+
+export interface WalkRequest {
+  id: string;
+  status: 'requested' | 'refunded';
+  due_at: string | null;
+  price: number;
 }
 
 export interface ApiResult {
@@ -109,7 +127,7 @@ async function lifetimeTotal(uid: string): Promise<number> {
       ok(
         await supabase
           .from('ssx_ledger')
-          .select('delta')
+          .select('delta, reason')
           .eq('user_id', uid)
           .gt('delta', 0)
           .order('id')
@@ -168,6 +186,45 @@ async function loadAvatar(uid: string): Promise<AvatarState> {
     return { avatar, avatarJob: (ok(job) ?? [])[0]?.id ?? null, avatarCount: count.count ?? 0 };
   } catch {
     return { avatar: null, avatarJob: null, avatarCount: 0 };
+  }
+}
+
+// Sprite sheets are extra too: without the 03d table the avatar is the still PNG and moves by glitch.
+async function loadSheets(uid: string, avatarId: string | null): Promise<Pick<Game, 'sheets' | 'walkRequest'>> {
+  const none = { sheets: {}, walkRequest: null };
+  if (!avatarId) return none;
+  try {
+    const rows = (ok(
+      await supabase
+        .from('ssx_animations')
+        .select('id, kind, status, sheet_path, cols, rows, fps, fit, due_at, price, created_at')
+        .eq('user_id', uid)
+        .eq('avatar_id', avatarId)
+        .order('created_at', { ascending: false })
+        .limit(50),
+    ) ?? []) as {
+      id: string;
+      kind: string;
+      status: 'requested' | 'ready' | 'refunded';
+      sheet_path: string | null;
+      cols: number | null;
+      rows: number | null;
+      fps: number | null;
+      fit: unknown;
+      due_at: string | null;
+      price: number;
+    }[];
+    const sheets: Game['sheets'] = {};
+    for (const kind of ['idle', 'walk'] as const) {
+      // the newest live sheet of each kind
+      const r = rows.find((x) => x.kind === kind && x.status === 'ready' && x.sheet_path && x.cols && x.rows);
+      const fit = r && readFit(r.fit);
+      if (r && fit) sheets[kind] = { url: await signedFileUrl(r.sheet_path!), cols: r.cols!, rows: r.rows!, fps: Number(r.fps) || 8, fit };
+    }
+    const open = sheets.walk ? undefined : rows.find((x) => x.kind === 'walk' && x.status !== 'ready');
+    return { sheets, walkRequest: open ? { id: open.id, status: open.status as WalkRequest['status'], due_at: open.due_at, price: open.price } : null };
+  } catch {
+    return none;
   }
 }
 
@@ -309,6 +366,7 @@ export async function loadGame(user: User): Promise<Game> {
     history,
     ...avatarState,
     ...roomState,
+    ...(await loadSheets(uid, avatarState.avatar?.id ?? null)),
   };
 }
 
@@ -486,3 +544,69 @@ export async function photoSurface(target: SurfaceTarget, photo: File): Promise<
 }
 
 export const surfaceStatus = (jobId: string) => post<SurfaceJobView>('/api/room', { action: 'status', job_id: jobId });
+
+// walking and animations (brief 03d)
+
+export const requestWalk = () => post<{ animation: { id: string; status: string; due_at: string; price: number }; wallet: number }>('/api/animation', { action: 'request', kind: 'walk' });
+
+// On load: refunds overdue requests and returns overlay lines (`your walk is ready`), if any.
+export const animationNews = () => post<ApiResult & { refunded: number }>('/api/animation', { action: 'news' });
+
+// The admin desk. A 404 means this player is not an admin.
+export interface AdminRow {
+  id: string;
+  kind: string;
+  name: string | null;
+  status: string;
+  price: number;
+  due_at: string | null;
+  created_at: string;
+  ready_at: string | null;
+  player: string;
+  avatar_id: string | null;
+  thumb: string | null;
+}
+
+export interface AdminList {
+  refunded: number;
+  open: AdminRow[];
+  recent: AdminRow[];
+  avatars: { id: string; player: string; height_m: number; thumb: string | null }[];
+}
+
+export interface SheetReport {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  width: number;
+  height: number;
+  cols: number;
+  rows: number;
+  fps: number;
+  fit: Fit | null;
+  drift: number;
+}
+
+export const adminList = () => post<AdminList>('/api/admin', { action: 'list' });
+
+// Uploads a sheet into the avatar owner's folder and returns its path.
+export async function uploadSheet(avatarId: string, file: File): Promise<string> {
+  const slot = await post<{ path: string; token: string }>('/api/admin', { action: 'upload_url', avatar_id: avatarId });
+  const { error } = await supabase.storage.from('ssx').uploadToSignedUrl(slot.path, slot.token, file, { contentType: 'image/png' });
+  if (error) throw new Error('upload failed. try again.');
+  return slot.path;
+}
+
+export interface SheetTarget {
+  avatar_id: string;
+  kind: 'idle' | 'walk' | 'custom';
+  path: string;
+  request_id?: string;
+  name?: string;
+  cols?: number;
+  rows?: number;
+  fps?: number;
+}
+
+export const inspectSheet = (t: SheetTarget) => post<{ report: SheetReport; preview: string | null }>('/api/admin', { action: 'inspect', ...t });
+export const publishSheet = (t: SheetTarget) => post<{ animation: { id: string; kind: string; status: string }; report: SheetReport }>('/api/admin', { action: 'publish', ...t });

@@ -1,5 +1,6 @@
 import cam from '../../config/camera.json';
 import type { Edge, RoomRules } from '../../shared/room';
+import type { Tile } from '../../shared/walk';
 
 // Every camera, scale and room number comes from config/camera.json.
 
@@ -136,4 +137,23 @@ export function pickOnFloor(x: number, z: number, toleranceM: number): ScenePick
     if (Math.min(edge[0], edge[1]) >= lo && Math.max(...end) <= hi) return { kind: 'edge', edge };
   }
   return { kind: 'floor' };
+}
+
+// The 1x frame never pans (02d), so in portrait the room's side corners are off screen. Those
+// tiles are left out of walking: a tap there goes to the nearest tile the player can see.
+const VISIBLE = { x: 0.07, top: 0.16, bottom: 0.9 }; // share of the screen the feet must stay inside
+
+export function offscreenTiles(width: number, height: number): Tile[] {
+  const k = pxPerMeter(width, height);
+  const out: Tile[] = [];
+  for (let i = 0; i < ROOM.width; i++) {
+    for (let j = 0; j < ROOM.depth; j++) {
+      const [x, z] = tileCenter(i, j);
+      const [sx, sy] = project([x, 0, z]);
+      const px = width / 2 + sx * k;
+      const py = height / 2 - sy * k;
+      if (px < width * VISIBLE.x || px > width * (1 - VISIBLE.x) || py < height * VISIBLE.top || py > height * VISIBLE.bottom) out.push([i, j]);
+    }
+  }
+  return out;
 }

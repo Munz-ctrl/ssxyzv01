@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { avatarPlane, backdropHeight, clampView, floorFromScreen, floorLineAngle, pickOnFloor, project, pxPerMeter, rubber, tileCenter } from './camera';
+import { avatarPlane, backdropHeight, clampView, floorFromScreen, floorLineAngle, pickOnFloor, project, pxPerMeter, rubber, tileCenter, offscreenTiles } from './camera';
 
 const edgePx = (w: number, h: number) => {
   const [x, y] = project([1, 0, 0]);
@@ -74,5 +74,15 @@ describe('camera moves and picking (02d)', () => {
     expect(pickOnFloor(-0.03, -0.6, 0.1)).toEqual({ kind: 'edge', edge: [3, 2, 'z'] });
     expect(pickOnFloor(0.5, 0.5, 0.1)).toEqual({ kind: 'floor' });
     expect(pickOnFloor(40, 0.01, 0.1)).toEqual({ kind: 'floor' });
+  });
+});
+
+describe('walkable tiles at 1x (03d)', () => {
+  it('portrait hides the side corners, landscape shows the whole room', () => {
+    const portrait = offscreenTiles(390, 844).map((t) => t.join(','));
+    expect(portrait.length).toBeGreaterThan(0);
+    expect(portrait).not.toContain('3,3'); // the start tile is always on screen
+    expect(portrait.some((t) => t === '0,5' || t === '5,0')).toBe(true);
+    expect(offscreenTiles(1280, 720)).toEqual([]);
   });
 });

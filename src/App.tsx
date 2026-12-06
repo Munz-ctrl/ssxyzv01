@@ -10,6 +10,7 @@ import { Nav, type Window } from './components/Nav';
 import { RewardOverlay, rewardFrom, type Reward } from './components/RewardOverlay';
 import { RoomEditor, type Selection, type SurfaceChoice } from './components/RoomEditor';
 import {
+  animationNews,
   avatarStatus,
   type ApiResult,
   describeSurface,
@@ -18,6 +19,7 @@ import {
   keepAvatar,
   loadGame,
   photoSurface,
+  requestWalk,
   SESSION_ENDED,
   setSurfacePreset,
   surfaceStatus,
@@ -26,6 +28,7 @@ import {
 } from './lib/data';
 import { installTapSound, levelUp } from './lib/sfx';
 import { supabase } from './lib/supabase';
+import { Admin } from './screens/Admin';
 import { Auth } from './screens/Auth';
 import { History } from './screens/History';
 import { Home, readDraft } from './screens/Home';
@@ -77,6 +80,9 @@ export function App() {
   const counting = useRef(false);
   const [notice, setNotice] = useState('');
   const [resetting, setResetting] = useState(() => window.location.pathname === '/reset');
+  const [adminPage, setAdminPage] = useState(() => window.location.pathname === '/admin');
+  const [opened, setOpened] = useState<string | null>(null); // a clickable object the avatar walked to (03d)
+  const newsFor = useRef<string | null>(null);
   const truth = useRef({ wallet: 0, lifetime: 0 });
   const signedIn = useRef(false);
   const leaving = useRef(false);
@@ -336,6 +342,21 @@ export function App() {
     [refresh],
   );
 
+  // Once per sign in: overdue walk requests are refunded and a sheet that went live is announced
+  // (`your walk is ready`). Quiet when there is nothing, or before the 03d migration.
+  useEffect(() => {
+    if (!user || !game || newsFor.current === user.id) return;
+    newsFor.current = user.id;
+    animationNews()
+      .then((r) => r.receipt.length && showReward(r))
+      .catch(() => {});
+  }, [user, game, showReward]);
+
+  const askWalk = useCallback(async () => {
+    await requestWalk();
+    await refresh();
+  }, [refresh]);
+
   const tickReward = useCallback((n: number) => {
     setShown((s) => {
       const thresholds = cubeRules.levels.thresholds;
@@ -398,6 +419,18 @@ export function App() {
   }, []);
 
   if (user === undefined) return <Shell />;
+  if (adminPage && user) {
+    return (
+      <Shell>
+        <Admin
+          onExit={() => {
+            window.history.replaceState(null, '', '/');
+            setAdminPage(false);
+          }}
+        />
+      </Shell>
+    );
+  }
   if (resetting) {
     return (
       <Shell>
@@ -437,6 +470,8 @@ export function App() {
         selected: selection,
         onPick: pick,
         onHoldEdit: game && room ? enterEdit : undefined,
+        sheets: game?.sheets,
+        onOpen: setOpened,
       }}
       hud={[`user · ${name}`, game?.location ? `location · ${game.location}` : '']}
       hudAction={
@@ -447,6 +482,8 @@ export function App() {
             avatar={avatar}
             avatarWorking={!!avatarJob}
             onMakeAvatar={openAvatarMaker}
+            walk={game ? { live: !!game.sheets.walk, request: game.walkRequest, price: cubeRules.costs.walk_animation, wallet: game.wallet } : null}
+            onRequestWalk={askWalk}
             signOut={signOut}
           />
         ) : null
@@ -514,6 +551,17 @@ export function App() {
                 </button>
               </>
             )}
+          </div>
+        )}
+        {opened && !editing && !slot && (
+          <div className="object-panel">
+            <div className="card-head">
+              <span>{opened}</span>
+              <button className="link" onClick={() => setOpened(null)}>
+                [ x ]
+              </button>
+            </div>
+            <p className="empty">coming soon</p>
           </div>
         )}
         {reward && !editing && <RewardOverlay key={reward.key} reward={reward} onTick={tickReward} onClose={closeReward} />}

@@ -1125,3 +1125,95 @@ div.memory-entry {
     padding-left: 10px;
   }
 }
+
+/* walking and animations (brief 03d) */
+
+.object-panel {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  transform: translateX(-50%);
+  z-index: 3;
+  width: min(220px, calc(100% - 2 * var(--pad)));
+  padding: 6px 12px 8px;
+  background: var(--paper);
+  border: 1px solid #fff;
+}
+
+.object-panel .empty {
+  margin: 4px 0 0;
+}
+
+.sheet.admin {
+  z-index: 5;
+}
+
+.admin-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--dim);
+}
+
+.admin-what {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.thumb {
+  display: inline-block;
+  flex: none;
+  width: 36px;
+  height: 45px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.admin-avatars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-avatar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid transparent;
+  background: none;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.admin-avatar.on {
+  border-color: var(--ink);
+}
+
+.admin-upload {
+  padding: 8px;
+  border: 1px solid var(--ink);
+}
+
+.admin-custom input {
+  width: 70px;
+  padding: 4px 6px;
+}
+
+.admin-custom input:first-child {
+  width: 120px;
+}
+
+.admin-report {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.admin-preview {
+  align-self: flex-start;
+  border: 1px solid #fff;
+}

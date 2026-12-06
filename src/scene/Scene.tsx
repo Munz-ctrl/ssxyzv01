@@ -1,4 +1,4 @@
-import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   BoxGeometry,
@@ -10,20 +10,20 @@ import {
   OrthographicCamera,
   Plane,
   Raycaster,
-  SRGBColorSpace,
-  TextureLoader,
   Vector2,
   Vector3,
 } from 'three';
+import anim from '../../config/animation.json';
 import { defaultRoom, type Edge, type Room, type WallRun } from '../../shared/room';
+import { makeGrid, type Grid, type Tile } from '../../shared/walk';
 import { tap as tapSound, thud } from '../lib/sfx';
 import {
   AVATAR,
-  avatarPlane,
   cameraDirection,
   clampView,
   FLOOR,
   MOVES,
+  offscreenTiles,
   panLimit,
   pickOnFloor,
   project,
@@ -40,13 +40,15 @@ import {
 export type { ScenePick };
 import { EXPOSURE, getSun, setSun, type Sun, SUN_DEFAULT, subscribeSun, sunDirection } from './light';
 import { setLook, surfaceMaterial } from './surfaceMaterial';
+import { ClickableBox, PlayerShadow, PlayerSprite, type Sheets, Walker } from './Player';
 import { useTexture, Walls } from './Walls';
 
 // New players stand in the room as the placeholder until they make their own avatar.
 const PRESETS_DIR = '/avatars/';
 const PLACEHOLDER = `${PRESETS_DIR}avatar_00_placeholdermaniquin.png`;
 const PLACEHOLDER_HEIGHT_M = 1.8;
-const PLAYER_TILE: [number, number] = [3, 3];
+const PLAYER_TILE = anim.start_tile as Tile;
+const TEST_OBJECT = anim.test_object as unknown as { name: string; tile: Tile; size_m: number } | null;
 const BUBBLE_GAP_M = 0.15;
 const CAMERA_DISTANCE = 50;
 const FLOOR_SIZE = 200;
@@ -59,6 +61,12 @@ const AVATAR_HALF_WIDTH_M = 0.35;
 const BOX_SIZE = 0.5;
 const BOX_DROP = 3;
 const GRAVITY = 9.8;
+
+const viewportKey = () => `${window.innerWidth}x${window.innerHeight}`;
+const subscribeViewport = (cb: () => void) => {
+  window.addEventListener('resize', cb);
+  return () => window.removeEventListener('resize', cb);
+};
 
 const debugCam = () => new URLSearchParams(window.location.search).get('debug') === 'cam';
 
@@ -85,6 +93,8 @@ interface SceneProps {
   avatarHeight?: number; // meters
   working?: boolean; // an avatar is being made
   onHoldEdit?: () => void; // a 3 s hold on the room enters edit mode; missing = holds do nothing
+  sheets?: Sheets; // idle / walk sprite sheets for the avatar (03d); none = the still PNG and the glitch move
+  onOpen?: (name: string) => void; // the avatar reached a clickable object it was sent to
 }
 
 interface HoldRing {
@@ -118,6 +128,8 @@ export default function Scene({
   avatarHeight,
   working = false,
   onHoldEdit,
+  sheets = {},
+  onOpen,
 }: SceneProps) {
   const [ring, setRing] = useState<HoldRing | null>(null);
   const [debug] = useState(debugCam);
@@ -128,6 +140,10 @@ export default function Scene({
   const bubble = useRef<HTMLDivElement>(null);
   const walls = useRef<Group>(null);
   const roomData = useMemo(() => layout ?? defaultRoom(ROOM_RULES), [layout]);
+  const walker = useRef(new Walker(PLAYER_TILE)).current;
+  const [playerTile, setPlayerTile] = useState<Tile>(PLAYER_TILE);
+  walker.onTile = setPlayerTile;
+  const testBox = useRef<Mesh | null>(null);
 
   // ?debug=cam: cycle through the preset avatars
   const [presets, setPresets] = useState<string[]>([]);
@@ -145,9 +161,15 @@ export default function Scene({
   const headM = usingPreset || !avatarUrl ? PLACEHOLDER_HEIGHT_M : (avatarHeight ?? PLACEHOLDER_HEIGHT_M);
   // preset PNGs carry a hand-made shadow; generated avatars get the 3D one
   const bakedShadow = url.startsWith(PRESETS_DIR);
-  const player = tileCenter(...PLAYER_TILE);
+  const player = tileCenter(...playerTile); // walls cut away by the tile the avatar stands on
 
-  const taken = new Set([PLAYER_TILE, ...boxes.map((b) => b.tile)].map((t) => t.join(',')));
+  const items: Tile[] = [...(TEST_OBJECT ? [TEST_OBJECT.tile] : []), ...boxes.map((b) => b.tile)];
+  const viewport = useSyncExternalStore(subscribeViewport, viewportKey);
+  const walkGrid: Grid = useMemo(() => {
+    const [w, h] = viewport.split('x').map(Number);
+    return makeGrid(ROOM.width, ROOM.depth, roomData.walls.map((wall) => wall.edge), [...items, ...offscreenTiles(w, h)]);
+  }, [roomData, viewport, items.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const taken = new Set([playerTile, ...items].map((t) => t.join(',')));
   const free: [number, number][] = [];
   for (let i = 0; i < ROOM.width; i++) {
     for (let j = 0; j < ROOM.depth; j++) if (!taken.has(`${i},${j}`)) free.push([i, j]);
@@ -166,12 +188,16 @@ export default function Scene({
     <>
       <div className={`scene ${room ? 'live' : ''}`} aria-hidden="true">
         <Canvas orthographic flat frameloop="demand" dpr={[1, 2]} camera={{ near: 0.1, far: 400 }} gl={{ antialias: true }}>
-          <Rig view={view.current} onMeasure={debug ? setMeasure : undefined} bubble={bubble} head={[player[0], headM + BUBBLE_GAP_M, player[1]]} />
+          <Rig view={view.current} onMeasure={debug ? setMeasure : undefined} bubble={bubble} walker={walker} headM={headM} follow={room} />
           {room && (
             <Gestures
               view={view.current}
               walls={walls}
-              player={player}
+              walker={walker}
+              walkGrid={walkGrid}
+              canWalk={!!sheets.walk}
+              testBox={testBox}
+              onOpen={(name) => onOpen?.(name)}
               headM={headM}
               editing={editing}
               onPick={(p) => onPick?.(p)}
@@ -184,10 +210,11 @@ export default function Scene({
           {room && (
             <>
               <Walls room={roomData} textures={textures} player={player} grid={gridOpacity} selected={selectedEdge} groupRef={walls} />
-              {!bakedShadow && <AvatarShadow at={player} heightM={headM} />}
+              {!bakedShadow && <PlayerShadow walker={walker} heightM={headM} texture={softShadow()} opacity={AVATAR.shadow.opacity} />}
               <Suspense fallback={null}>
-                <Avatar key={url} url={url} at={player} />
+                <PlayerSprite key={url} url={url} sheets={usingPreset ? {} : sheets} walker={walker} />
               </Suspense>
+              {TEST_OBJECT && <ClickableBox tile={TEST_OBJECT.tile} size={TEST_OBJECT.size_m} shadow={softShadow()} onRef={(m) => (testBox.current = m)} />}
               {boxes.map((b) => (
                 <DropBox key={b.id} tile={b.tile} />
               ))}
@@ -244,12 +271,16 @@ function Rig({
   view,
   onMeasure,
   bubble,
-  head,
+  walker,
+  headM,
+  follow,
 }: {
   view: View;
   onMeasure?: (m: Measure) => void;
   bubble: React.RefObject<HTMLDivElement | null>;
-  head: [number, number, number];
+  walker: Walker;
+  headM: number;
+  follow: boolean;
 }) {
   const camera = useThree((s) => s.camera) as OrthographicCamera;
   const size = useThree((s) => s.size);
@@ -306,9 +337,20 @@ function Rig({
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
 
+    // no auto-follow, except when the moving avatar would leave the screen (zoomed in)
+    if (follow && (walker.moving || walker.glitch) && !view.tween && view.zoom > 1.001) {
+      headPoint.set(walker.pos[0], headM * 0.55, walker.pos[1]).project(camera);
+      if (Math.abs(headPoint.x) > 1 - 2 * anim.camera_margin.x || Math.abs(headPoint.y) > 1 - 2 * anim.camera_margin.y) {
+        const k = pxPerMeter(size.width, size.height);
+        view.focused = false;
+        view.moveTo(view.zoom, project([walker.pos[0], headM * 0.55, walker.pos[1]]), size.width / 2 / k, size.height / 2 / k);
+        invalidate();
+      }
+    }
+
     // the `...` follows the head through zoom and pan
     if (bubble.current) {
-      headPoint.set(...head).project(camera);
+      headPoint.set(walker.pos[0], headM + BUBBLE_GAP_M, walker.pos[1]).project(camera);
       bubble.current.style.left = `${((headPoint.x + 1) / 2) * size.width}px`;
       bubble.current.style.top = `${((1 - headPoint.y) / 2) * size.height}px`;
     }
@@ -323,7 +365,11 @@ function Rig({
 function Gestures({
   view,
   walls,
-  player,
+  walker,
+  walkGrid,
+  canWalk,
+  testBox,
+  onOpen,
   headM,
   editing,
   onPick,
@@ -332,7 +378,11 @@ function Gestures({
 }: {
   view: View;
   walls: React.RefObject<Group | null>;
-  player: [number, number];
+  walker: Walker;
+  walkGrid: Grid;
+  canWalk: boolean;
+  testBox: React.RefObject<Mesh | null>;
+  onOpen: (name: string) => void;
   headM: number;
   editing: boolean;
   onPick: (p: ScenePick) => void;
@@ -343,8 +393,8 @@ function Gestures({
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
-  const latest = useRef({ editing, onPick, onHold, onRing, headM, player, size });
-  latest.current = { editing, onPick, onHold, onRing, headM, player, size };
+  const latest = useRef({ editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen });
+  latest.current = { editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen };
 
   useEffect(() => {
     const el = gl.domElement;
@@ -479,7 +529,8 @@ function Gestures({
     const hitPoint = new Vector3();
 
     function picked(e: PointerEvent) {
-      const { editing, onPick, headM, player, size } = latest.current;
+      const { editing, onPick, headM, size, walkGrid, canWalk, onOpen } = latest.current;
+      const player = walker.pos;
       const [x, y] = local(e);
       ndc.set((x / size.width) * 2 - 1, -(y / size.height) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
@@ -516,7 +567,21 @@ function Gestures({
       }
 
       if (!editing) {
-        // outside edit mode nothing is selectable: a tap anywhere else goes back to the default framing
+        // a clickable object: walk (or glitch) beside it, face it, open it
+        const box = testBox.current;
+        const boxHit = box && TEST_OBJECT ? raycaster.intersectObject(box, false)[0] : undefined;
+        if (boxHit && boxHit.distance <= floorT + 1e-6 && TEST_OBJECT) {
+          walker.goBeside(walkGrid, TEST_OBJECT.tile, canWalk, () => onOpen(TEST_OBJECT.name));
+          invalidate();
+          return;
+        }
+        // the floor: move there (a blocked or walled-off tile sends it to the nearest free one)
+        if (floorHit) {
+          const tile: Tile = [Math.floor(floorHit.x + ROOM.width / 2), Math.floor(floorHit.z + ROOM.depth / 2)];
+          walker.go(walkGrid, tile, canWalk);
+          invalidate();
+          return;
+        }
         if (view.focused || view.zoom > 1.001) {
           view.focused = false;
           view.moveTo(1, [0, 0], f.halfW, f.halfH);
@@ -553,7 +618,7 @@ function Gestures({
       el.removeEventListener('pointercancel', up);
       el.removeEventListener('wheel', wheel);
     };
-  }, [gl, camera, view, walls, invalidate]);
+  }, [gl, camera, view, walls, invalidate, walker, testBox]);
 
   return null;
 }
@@ -621,34 +686,8 @@ function Floor({ grid, url }: { grid: number; url?: string }) {
   );
 }
 
-// A camera-facing sprite that only turns around the vertical axis. Feet anchor on the floor point.
-// Every avatar PNG shares one canvas scale, already sized to the person's real height.
-function Avatar({ url, at }: { url: string; at: [number, number] }) {
-  const texture = useLoader(TextureLoader, url);
-  texture.colorSpace = SRGBColorSpace;
-  const plane = avatarPlane();
-  return (
-    <group position={[at[0], 0, at[1]]} rotation-y={YAW}>
-      <mesh position={[plane.offsetX, plane.offsetY, 0]} renderOrder={1}>
-        <planeGeometry args={[plane.width, plane.height]} />
-        <meshBasicMaterial map={texture} transparent alphaTest={0.01} toneMapped={false} />
-      </mesh>
-    </group>
-  );
-}
-
-// Soft floor shadow under a generated avatar's ground point, the same look as the box shadows.
-function AvatarShadow({ at, heightM }: { at: [number, number]; heightM: number }) {
-  const s = heightM * AVATAR.shadow.size_of_height;
-  return (
-    <mesh rotation-x={-Math.PI / 2} position={[at[0], 0.003, at[1]]} renderOrder={0}>
-      <planeGeometry args={[s, s]} />
-      <meshBasicMaterial map={softShadow()} transparent opacity={AVATAR.shadow.opacity} depthWrite={false} toneMapped={false} />
-    </mesh>
-  );
-}
-
 let shadowTexture: CanvasTexture | null = null;
+// Soft round floor shadow, shared by the avatar and the boxes.
 function softShadow(): CanvasTexture {
   if (shadowTexture) return shadowTexture;
   const c = document.createElement('canvas');
