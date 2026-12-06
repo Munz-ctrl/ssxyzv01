@@ -5,6 +5,7 @@ import {
   defaultRoom,
   edgeId,
   parseRoom,
+  runExtents,
   setTexture,
   wallRuns,
   type Room,
@@ -93,5 +94,36 @@ describe('room', () => {
       [4, 6, 'backdrop'],
     ]);
     expect(runs.filter((r) => r.axis === 'z')).toHaveLength(1);
+  });
+
+  // brief 03y: one box covers each corner, the others stop at its face
+  it('closes corners without overlapping boxes', () => {
+    const run = (axis: 'x' | 'z', line: number, from: number, to: number) => ({ axis, line, from, to });
+    // L corner at (0, 0): the x run covers it, the z run stops at its face; free ends stay flush
+    expect(runExtents([run('x', 0, 0, 3), run('z', 0, 0, 3)], [2, 2])).toEqual([
+      [0.5, 0],
+      [-0.5, 0],
+    ]);
+    // the taller wall wins the corner
+    expect(runExtents([run('x', 0, 0, 3), run('z', 0, 0, 3)], [1, 2])).toEqual([
+      [-0.5, 0],
+      [0.5, 0],
+    ]);
+    // T junction: the z run ends on an x run that passes through
+    expect(runExtents([run('x', 2, 0, 4), run('z', 2, 2, 5)], [2, 2])).toEqual([
+      [0, 0],
+      [-0.5, 0],
+    ]);
+    // one line split in two (a cut wall) meeting a z run: neither half reaches over the other
+    expect(runExtents([run('x', 0, 0, 2), run('x', 0, 2, 4), run('z', 2, 0, 3)], [1, 2, 2])).toEqual([
+      [0, 0],
+      [0, 0],
+      [-0.5, 0],
+    ]);
+    // a straight join with nothing across: flush, no overlap
+    expect(runExtents([run('x', 0, 0, 2), run('x', 0, 2, 4)], [2, 1])).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
   });
 });

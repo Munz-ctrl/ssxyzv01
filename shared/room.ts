@@ -202,3 +202,45 @@ export function wallRuns(walls: Wall[], look: (w: Wall) => { height: WallHeight;
   }
   return runs;
 }
+
+// How far each run reaches past its two grid ends, in wall thicknesses (brief 03y). Where walls
+// meet, exactly one box covers the corner square and the others stop at its face, so no two boxes
+// overlap (no doubled faces, flicker or lumps):
+//   +0.5  covers the corner: the taller wall ending there (on a tie the 'x' run)
+//   -0.5  stops at the face of the wall that covers the corner, or of one passing straight through
+//    0    a free end, or two runs of one line meeting
+export function runExtents(runs: Pick<WallRun, 'axis' | 'line' | 'from' | 'to'>[], heights: number[]): [number, number][] {
+  const key = (axis: Axis, line: number, pos: number) => (axis === 'x' ? `${pos},${line}` : `${line},${pos}`);
+  const ends = new Map<string, { run: number; end: 0 | 1 }[]>();
+  const through = new Map<string, Axis>();
+  runs.forEach((r, run) => {
+    for (const [end, pos] of [
+      [0, r.from],
+      [1, r.to],
+    ] as const) {
+      const k = key(r.axis, r.line, pos);
+      ends.set(k, [...(ends.get(k) ?? []), { run, end }]);
+    }
+    for (let pos = r.from + 1; pos < r.to; pos++) through.set(key(r.axis, r.line, pos), r.axis);
+  });
+  const out = runs.map(() => [0, 0] as [number, number]);
+  for (const [k, here] of ends) {
+    const passing = through.get(k);
+    if (passing) {
+      for (const { run, end } of here) if (runs[run].axis !== passing) out[run][end] = -0.5;
+      continue;
+    }
+    if (new Set(here.map((e) => runs[e.run].axis)).size < 2) continue;
+    const top = here.reduce((a, b) => {
+      const d = heights[b.run] - heights[a.run];
+      return d > 1e-9 || (Math.abs(d) <= 1e-9 && runs[b.run].axis === 'x' && runs[a.run].axis !== 'x') ? b : a;
+    });
+    const owner = runs[top.run].axis;
+    const owners = here.filter((e) => runs[e.run].axis === owner);
+    for (const { run, end } of here) {
+      if (runs[run].axis !== owner) out[run][end] = -0.5;
+      else if (owners.length === 1) out[run][end] = 0.5;
+    }
+  }
+  return out;
+}

@@ -1,7 +1,7 @@
 import { useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { BoxGeometry, EdgesGeometry, type Group, type ShaderMaterial, type Texture, TextureLoader } from 'three';
-import { gridToWorld, wallRuns, type Edge, type Room, type Wall, type WallRun } from '../../shared/room';
+import { gridToWorld, runExtents, wallRuns, type Edge, type Room, type Wall, type WallRun } from '../../shared/room';
 import { backdropHeight, cameraDirection, pxPerMeter, ROOM, ROOM_RULES } from './camera';
 import { setLook, surfaceMaterial } from './surfaceMaterial';
 
@@ -25,19 +25,19 @@ export function useTexture(url: string | undefined): Texture | null {
 const [CDX, , CDZ] = cameraDirection();
 export const depthOf = (x: number, z: number) => x * CDX + z * CDZ;
 
-export function runBox(run: WallRun, height: number) {
-  const [a] = gridToWorld(run.from, 0, ROOM_RULES);
-  const [b] = gridToWorld(run.to, 0, ROOM_RULES);
-  const len = b - a + T; // half a thickness past each end so corners close
+// A run's box. ext: how far it reaches past each end, in wall thicknesses (runExtents): one wall
+// covers each corner and the others stop at its face, so boxes never overlap (brief 03y).
+export function runBox(run: Pick<WallRun, 'axis' | 'line' | 'from' | 'to'>, height: number, ext: [number, number] = [0, 0]) {
+  const a = (run.axis === 'x' ? gridToWorld(run.from, 0, ROOM_RULES)[0] : gridToWorld(0, run.from, ROOM_RULES)[1]) - ext[0] * T;
+  const b = (run.axis === 'x' ? gridToWorld(run.to, 0, ROOM_RULES)[0] : gridToWorld(0, run.to, ROOM_RULES)[1]) + ext[1] * T;
+  const len = b - a;
   const mid = (a + b) / 2;
   if (run.axis === 'x') {
     const [, z] = gridToWorld(0, run.line, ROOM_RULES);
     return { size: [len, height, T] as [number, number, number], pos: [mid, height / 2, z] as [number, number, number] };
   }
   const [x] = gridToWorld(run.line, 0, ROOM_RULES);
-  const [, za] = gridToWorld(0, run.from, ROOM_RULES);
-  const [, zb] = gridToWorld(0, run.to, ROOM_RULES);
-  return { size: [T, height, zb - za + T] as [number, number, number], pos: [x, height / 2, (za + zb) / 2] as [number, number, number] };
+  return { size: [T, height, len] as [number, number, number], pos: [x, height / 2, mid] as [number, number, number] };
 }
 
 // The two floor points of a segment, world m.
@@ -71,6 +71,8 @@ export function Walls({ room, textures, player, grid, selected, groupRef }: Wall
   };
   const textureOf = (w: Wall) => w.texture ?? room.wall_texture;
   const runs = wallRuns(room.walls, (w) => ({ height: cut(w) ? ROOM.cutawayHeight : w.height, texture: textureOf(w) }));
+  const heights = runs.map((run) => (run.height === 'backdrop' ? backdropHeight(runEnds(run), topM) : run.height));
+  const ext = runExtents(runs, heights);
 
   // one material per texture (or none), shared by every run that uses it
   const refs = [...new Set(runs.map((r) => r.texture ?? ''))];
@@ -84,9 +86,8 @@ export function Walls({ room, textures, player, grid, selected, groupRef }: Wall
       {refs.map((ref) => (
         <MaterialLook key={ref} material={materials.current.get(ref)!} url={maps.get(ref) || undefined} grid={grid} dpr={dpr} />
       ))}
-      {runs.map((run) => {
-        const h = run.height === 'backdrop' ? backdropHeight(runEnds(run), topM) : run.height;
-        const { size: s, pos } = runBox(run, h);
+      {runs.map((run, i) => {
+        const { size: s, pos } = runBox(run, heights[i], ext[i]);
         return (
           <mesh key={`${run.axis}:${run.line}:${run.from}`} position={pos} material={materials.current.get(run.texture ?? '')} userData={{ run }}>
             <boxGeometry args={s} />
@@ -121,7 +122,7 @@ function Selection({ edge, room, topM, cut }: { edge: Edge; room: Room; topM: nu
   const wall = room.walls.find((w) => w.edge[0] === edge[0] && w.edge[1] === edge[1] && w.edge[2] === edge[2]);
   const run: WallRun = { axis: edge[2], line: edge[2] === 'x' ? edge[1] : edge[0], from: edge[2] === 'x' ? edge[0] : edge[1], to: (edge[2] === 'x' ? edge[0] : edge[1]) + 1, height: 0, edges: [edge] };
   const height = !wall ? 0.012 : cut(wall) ? ROOM.cutawayHeight : wall.height === 'backdrop' ? backdropHeight(edgeEnds(edge), topM) : wall.height;
-  const { size, pos } = runBox(run, height);
+  const { size, pos } = runBox(run, height, [0.5, 0.5]);
   const pad = 0.02;
   const outline = useMemo(() => new EdgesGeometry(new BoxGeometry(size[0] + pad, size[1] + pad, size[2] + pad)), [size[0], size[1], size[2]]);
   if (!wall) {
