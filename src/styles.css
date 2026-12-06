@@ -864,3 +864,264 @@ h2 {
     stroke-dashoffset: 0;
   }
 }
+
+/* the three windows (brief 03c): mission center, memory, input history */
+
+.sheet section {
+  margin-top: 14px;
+}
+
+.sheet h3 {
+  font-size: inherit;
+  font-weight: 700;
+  margin: 0 0 4px;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.count,
+.reward {
+  color: var(--dim);
+  font-weight: 400;
+}
+
+.mission {
+  border-bottom: 1px dashed var(--dim);
+  padding: 4px 0;
+}
+
+.mission.sub {
+  border-bottom: 0;
+  padding: 0 0 0 16px;
+}
+
+.mission-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.mission-title {
+  flex: 1;
+  overflow-wrap: anywhere;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.mission.checked .mission-title {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+
+.reward {
+  white-space: nowrap;
+}
+
+.box {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--ink);
+  background: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.box.on {
+  background: var(--ink);
+  cursor: default;
+}
+
+.box:disabled:not(.on) {
+  cursor: default;
+}
+
+.mission-tools {
+  display: flex;
+  gap: 14px;
+  padding: 0 0 4px;
+}
+
+.notes {
+  padding: 0 0 4px 10px;
+  border-left: 2px solid var(--dim);
+  margin: 2px 0 4px;
+}
+
+.note-line {
+  color: var(--dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.link.more {
+  color: var(--dim);
+  padding: 2px 0;
+}
+
+.sub-more {
+  margin-left: 16px;
+}
+
+.link.add {
+  color: var(--dim);
+}
+
+.inline-edit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  padding: 4px 0;
+}
+
+.inline-edit input {
+  padding: 6px 8px;
+}
+
+.section-toggle {
+  color: var(--dim);
+}
+
+.past {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0;
+  color: var(--dim);
+}
+
+/* memory */
+
+.memory-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 1px dashed var(--dim);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+div.memory-entry {
+  cursor: default;
+}
+
+.memory-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.memory-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--ink);
+  vertical-align: middle;
+}
+
+.memory-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.memory-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.memory-actions .link {
+  margin-left: auto;
+}
+
+.memory-new {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.memory-new select {
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  padding: 4px 6px;
+}
+
+/* input history */
+
+.card.input {
+  padding: 4px 0;
+}
+
+.input-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.input-head:disabled {
+  cursor: default;
+  color: inherit;
+}
+
+.input-head .dump-text {
+  flex: 1;
+  margin: 0;
+}
+
+.input-head .when {
+  flex: none;
+  min-width: 64px;
+}
+
+.input-more {
+  padding: 4px 0 6px 74px;
+}
+
+.response {
+  margin: 0 0 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.change,
+.ledger-line {
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+@media (orientation: portrait) and (max-width: 559px) {
+  .input-more {
+    padding-left: 10px;
+  }
+}

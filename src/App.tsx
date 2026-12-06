@@ -476,8 +476,8 @@ export function App() {
             onDone={leaveEdit}
           />
         )}
-        {game && slot === 'missions' && <MissionCenter game={game} onDone={showReward} />}
-        {slot === 'memory' && <Memory />}
+        {game && slot === 'missions' && <MissionCenter game={game} onDone={showReward} onChanged={refresh} />}
+        {game && slot === 'memory' && <Memory game={game} onChanged={refresh} />}
         {game && slot === 'history' && <History game={game} />}
         {avatarSheet && (
           <div className="sheet">

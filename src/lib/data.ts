@@ -3,22 +3,48 @@ import surfaceConfig from '../../config/surfaces.json';
 import { lifetimeEarned } from '../../shared/level';
 import { parseRoom, type Room, type SurfaceTarget, type WallOp } from '../../shared/room';
 import { ROOM_RULES } from '../scene/camera';
-import { buildReceipt, MISSION_REASON, type Label, type ReceiptLine } from '../../shared/receipt';
+import cubeRules from '../../config/cubes.json';
+import { localDay, type ReceiptLine } from '../../shared/receipt';
+import { blockName, changesFrom } from './changes';
 import { supabase } from './supabase';
+
+export { blockName, changesFrom };
+
+export interface MissionNote {
+  text: string;
+  at: string;
+}
 
 export interface Mission {
   id: string;
   title: string;
+  kind: 'main' | 'sub' | 'today' | 'daily';
+  status: 'open' | 'done' | 'dropped';
+  parent_id: string | null;
+  tier: string | null;
+  universal: boolean;
+  sort: number;
+  notes: MissionNote[];
   next_steps: string[];
   source_dump_id: string | null;
+  created_at: string;
+  completed_at: string | null;
 }
 
-export interface VaultItem {
+export interface MemoryEntry {
   id: string;
-  kind: string;
+  block: string;
+  title: string;
   body: string;
-  source_dump_ids: string[];
+  edited_by_player: boolean;
   created_at: string;
+}
+
+// What a mission pays when checked, from config/cubes.json (the server pays the same numbers).
+export function missionReward(m: Pick<Mission, 'kind' | 'tier'>): number {
+  if (m.kind === 'daily') return cubeRules.daily_warmup.cubes;
+  const pay = m.tier ? (cubeRules.mission_tiers as unknown as Record<string, unknown>)[m.tier] : undefined;
+  return typeof pay === 'number' ? pay : cubeRules.mission_completed;
 }
 
 export interface Wish {
@@ -31,7 +57,13 @@ export interface HistoryEntry {
   id: string;
   text: string;
   created_at: string;
-  receipt: ReceiptLine[];
+  inputType: string;
+  spam: boolean;
+  risk: boolean;
+  cubes: number; // net: earned minus spent
+  ledger: { reason: string; delta: number }[];
+  response: string | null;
+  changes: string[]; // what the input changed, from ssx_dumps.route.results (03b)
 }
 
 export interface ActiveAvatar {
@@ -46,8 +78,9 @@ export interface Game {
   dumpCount: number;
   wallet: number;
   lifetime: number;
-  missions: Mission[];
-  vault: VaultItem[];
+  missions: Mission[]; // every kind and status; the Mission Center sorts them out
+  checkedToday: string[]; // dailies checked on the player's local day
+  memory: MemoryEntry[];
   wishlist: Wish[];
   history: HistoryEntry[];
   avatar: ActiveAvatar | null; // null = the placeholder
@@ -193,7 +226,8 @@ export async function textureUrls(room: Room): Promise<Record<string, string>> {
 
 export async function loadGame(user: User): Promise<Game> {
   const uid = user.id;
-  const [handle, count, wallet, lifetime, missions, vault, wishlist, dumps, avatarState, roomState] = await Promise.all([
+  const today = localDay(new Date(), tzOffsetMin());
+  const [handle, count, wallet, lifetime, missions, checks, memory, wishlist, dumps, avatarState, roomState] = await Promise.all([
     ensureProfile(user),
     supabase.from('ssx_dumps').select('id', { count: 'exact', head: true }).eq('user_id', uid),
     supabase.from('ssx_wallet').select('cubes').eq('user_id', uid).maybeSingle(),
@@ -203,13 +237,14 @@ export async function loadGame(user: User): Promise<Game> {
       .select('*')
       .eq('user_id', uid)
       .order('created_at', { ascending: false })
-      .limit(200),
+      .limit(400),
+    supabase.from('ssx_mission_checks').select('mission_id').eq('user_id', uid).eq('day', today),
     supabase
-      .from('ssx_vault_items')
-      .select('id, kind, body, source_dump_ids, created_at')
+      .from('ssx_memory')
+      .select('id, block, title, body, edited_by_player, created_at')
       .eq('user_id', uid)
-      .order('created_at', { ascending: false })
-      .limit(200),
+      .order('created_at')
+      .limit(300),
     supabase
       .from('ssx_wishlist')
       .select('id, request, source_dump_id')
@@ -218,10 +253,10 @@ export async function loadGame(user: User): Promise<Game> {
       .limit(200),
     supabase
       .from('ssx_dumps')
-      .select('id, raw_text, created_at')
+      .select('id, raw_text, created_at, input_type, response, route')
       .eq('user_id', uid)
       .order('created_at', { ascending: false })
-      .limit(50),
+      .limit(100),
     loadAvatar(uid),
     loadRoom(uid),
   ]);
@@ -235,43 +270,30 @@ export async function loadGame(user: User): Promise<Game> {
       ])
     : [{ data: [], error: null }, { data: [], error: null }];
 
-  // 03b added sub, today and daily missions; the 03a Mission Center lists mains only until 03c
-  const allMissions = ((ok(missions) ?? []) as (Mission & { status: string; kind?: string })[]).filter(
-    (m) => !m.kind || m.kind === 'main',
-  );
-  const vaultRows = (ok(vault) ?? []) as VaultItem[];
+  const missionRows = ((ok(missions) ?? []) as Mission[]).map((m) => ({
+    ...m,
+    kind: m.kind ?? 'main',
+    notes: Array.isArray(m.notes) ? m.notes : [],
+    next_steps: Array.isArray(m.next_steps) ? m.next_steps : [],
+  }));
   const wishRows = (ok(wishlist) ?? []) as Wish[];
-  const partRows = (ok(parts) ?? []) as {
-    dump_id: string;
-    part_index: number;
-    label: Label;
-    content: string | null;
-    signals: { risk?: boolean; command_detail?: string | null } | null;
-  }[];
+  const partRows = (ok(parts) ?? []) as { dump_id: string; label: string; signals: { risk?: boolean } | null }[];
   const ledgerRows = (ok(ledger) ?? []) as { dump_id: string; delta: number; reason: string }[];
 
-  const history = dumpRows.map((d): HistoryEntry => {
-    const mine = partRows.filter((p) => p.dump_id === d.id).sort((a, b) => a.part_index - b.part_index);
+  const history = (dumpRows as DumpRow[]).map((d): HistoryEntry => {
+    const mine = partRows.filter((p) => p.dump_id === d.id);
     const rows = ledgerRows.filter((l) => l.dump_id === d.id);
-    const fromVault = vaultRows.filter((v) => v.source_dump_ids.includes(d.id));
     return {
       id: d.id,
       text: d.raw_text ?? '',
       created_at: d.created_at,
-      receipt: buildReceipt({
-        risk: mine.some((p) => p.signals?.risk),
-        parts: mine.map((p) => ({ label: p.label, content: p.content, command_detail: p.signals?.command_detail })),
-        cubes: rows.filter((l) => l.reason !== MISSION_REASON).reduce((a, l) => a + l.delta, 0),
-        missionsCreated: allMissions
-          .filter((m) => m.source_dump_id === d.id)
-          .map((m) => ({ title: m.title, steps: m.next_steps.length })),
-        missionsDone: rows
-          .filter((l) => l.reason === MISSION_REASON)
-          .map((l) => ({ title: 'from this dump', cubes: l.delta })),
-        insights: fromVault.filter((v) => v.kind === 'insight').length,
-        notes: fromVault.filter((v) => v.kind === 'note').map((v) => v.body),
-        wishlist: wishRows.filter((w) => w.source_dump_id === d.id).length,
-      }),
+      inputType: d.input_type ?? 'text',
+      spam: mine.length > 0 && mine.every((p) => p.label === 'spam'),
+      risk: mine.some((p) => p.signals?.risk),
+      cubes: rows.reduce((a, l) => a + l.delta, 0),
+      ledger: rows.map(({ reason, delta }) => ({ reason, delta })),
+      response: d.response ?? null,
+      changes: changesFrom(d.route),
     };
   });
 
@@ -280,13 +302,23 @@ export async function loadGame(user: User): Promise<Game> {
     dumpCount: count.count ?? 0,
     wallet: ok(wallet)?.cubes ?? 0,
     lifetime,
-    missions: allMissions.filter((m) => m.status === 'open'),
-    vault: vaultRows,
+    missions: missionRows,
+    checkedToday: ((ok(checks) ?? []) as { mission_id: string }[]).map((c) => c.mission_id),
+    memory: (ok(memory) ?? []) as MemoryEntry[],
     wishlist: wishRows,
     history,
     ...avatarState,
     ...roomState,
   };
+}
+
+interface DumpRow {
+  id: string;
+  raw_text: string | null;
+  created_at: string;
+  input_type?: string;
+  response?: string | null;
+  route?: unknown;
 }
 
 export const SESSION_ENDED = 'signed out. sign in again to keep going.';
@@ -324,6 +356,25 @@ export const sendDump = async (text: string, inputType: 'text' | 'voice') =>
   post('/api/dump', { text, input_type: inputType, tz_offset_min: tzOffsetMin(), ...(await gpsFix()) });
 
 export const completeMission = (missionId: string) => post('/api/mission/check', { mission_id: missionId, tz_offset_min: tzOffsetMin() });
+
+// the player's own edits (03c)
+export type MissionEdit =
+  | { action: 'add'; kind: 'main' | 'daily'; title: string }
+  | { action: 'rename'; mission_id: string; title: string }
+  | { action: 'move'; mission_id: string; dir: 'up' | 'down' }
+  | { action: 'remove'; mission_id: string };
+export const editMission = (edit: MissionEdit) => post<{ ok: true }>('/api/mission/edit', edit);
+
+export const addMemory = (block: string, title: string, body: string) =>
+  post<{ ok: true; id: string }>('/api/memory', { action: 'add', block, title, body });
+export const removeMemory = (id: string) => post<{ ok: true }>('/api/memory', { action: 'remove', id });
+
+// Editing an entry goes straight to the table: the 03b policy lets players update their own rows,
+// and the trigger marks the row as theirs so the memory agent leaves it alone.
+export async function updateMemory(id: string, title: string, body: string) {
+  const { error } = await supabase.from('ssx_memory').update({ title: title.trim().slice(0, 80), body: body.trim().slice(0, 400) }).eq('id', id);
+  if (error) throw new Error('could not save. try again.');
+}
 
 // location (brief 03b): only when the player turned it on in settings. The browser asks once.
 const GPS_KEY = 'ssx-gps';
