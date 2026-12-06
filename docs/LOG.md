@@ -2,6 +2,45 @@
 
 Newest first.
 
+## 2026-12-05: brief 03c, the three windows (built, not deployed)
+
+**Memory migration skipped.** Munzir chose to start fresh instead of moving old inputs into memory. The `--apply --force` run that was stopped halfway was undone: memory is back to the one entry from the live 03b input (`in philly`). `scripts/migrate-memory.ts` stays in the repo, unused.
+
+`npm run build` and `npm run typecheck` pass. 107 tests pass, 11 of them new (`api/_lib/edits.test.ts`, `src/lib/changes.test.ts`). The screens were checked with a mocked session. **Nothing here has run against the real account yet**, because it needs a push and a deploy.
+
+**Done when**
+
+| Check | Result |
+| --- | --- |
+| Mains with subs, today, and the 5 dailies; a daily checks once; a sub completes with the overlay | built and shown with mock data. A checked daily is a filled box and is disabled, and the 03b endpoint returns 409 on a second check. Real account: pending deploy |
+| Edit a memory entry, it shows the dot, and a later input does not overwrite it | the edit goes straight to `ssx_memory` (own-row update). The 03b trigger sets `edited_by_player`, and the memory planner already skips player-edited rows. Real account: pending deploy |
+| Input History shows the Philly and Equinox inputs with their responses and changes | built. Older inputs (from before 03b) have no response or route, so they only show text, cubes and ledger lines |
+| Portrait and landscape screenshots; build passes | yes, see below |
+
+**Screens** (mocked session, `docs/screens/`)
+- Portrait: `03c-portrait-missions.png`, `03c-portrait-missions-edit.png`, `03c-portrait-memory.png`, `03c-portrait-memory-edit.png`, `03c-portrait-history.png`
+- Landscape: `03c-landscape-missions.png`, `03c-landscape-memory.png`, `03c-landscape-history.png`
+
+**What was built**
+- **Mission Center** (`src/screens/MissionCenter.tsx`): main (tier reward, notes newest first max 3 then `more`, subs indented and collapsed to 3), `today you could` (max 4), daily with a `checked/total` counter, and a `done and removed` list at the bottom. Edit mode comes from an `edit` link per section or a long press on a title. It offers `rename`, `up`, `down` and `remove`, plus `+ add mission` for main and daily.
+- **`POST /api/mission/edit`** (`api/mission/edit.ts`, pure helpers in `api/_lib/edits.ts`): add, rename, move, remove. Remove sets `status = dropped` (a main's open subs too) and pays nothing.
+- **Memory** (`src/screens/Memory.tsx`): blocks in brief order, empty ones hidden. Tap an entry to edit it inline (save / cancel / remove), with `+ add` per block and `+ add to <block>` for hidden blocks.
+- **`POST /api/memory`**: add (marked `edited_by_player`) and remove.
+- **Input History** (`src/screens/History.tsx`): grouped by day, newest first. Each row shows time, text and net cubes. Tap to see the hidden response, the changes (memory, missions, location) and the ledger lines. Spam rows show only `...`.
+
+**Decisions**
+- **Player mission edits go through `/api`**, because RLS lets the client read missions but not write them. Memory edits go straight from the client: 03b added own-row update on `ssx_memory`, and the trigger marks the row player-edited. Memory add and remove go through `/api/memory`.
+- **"No agent changes" vs "the agent sizes main ones on the next input".** Sizing a main the player added needed a small agent change: a new `set_tier` op in the missions agent and prompt. It only fills `tier` where it is null, never changes an existing size, and never touches dailies. It also sizes the 8 old mains that have no tier.
+- **Universal warm-ups can't be renamed**, because the daily seeding matches them by title, but they can be moved or removed. Player dailies are capped at 10 (`player_max` in `config/dailies.json`) and pay the daily rate.
+- **Done subs** stay under their main with a filled box until the main is done.
+- **Input History mission lines**: `/api/dump` now saves the receipt's own mission lines in `route.results.missions.lines`. For 03b inputs made before this change, the agent log is shown instead.
+- **The vault is no longer loaded** by the client (insights and notes are retired). The rows stay in the database.
+- `changesFrom` and `blockName` moved to `src/lib/changes.ts`, so they can be tested without the Supabase client.
+
+**Still open**
+- **Tier farming** (from 03b) matters more now: a player can add a main, wait for the agent to size it, then tick it for up to 200 cubes. The daily cap (300) still bounds it. This needs a planning-chat decision, for example paying player-added mains at a lower rate or requiring a sub first.
+- Long press is 550 ms and has only been tested with a mouse in headless Chrome, not on a phone.
+
 ## 2026-12-03: brief 03b, agent v2 (built, migration applied, waiting on a deploy)
 
 **Migration applied** (by Claude, at Munzir's request in chat). `ssx_memory` and `ssx_mission_checks` exist with RLS, policies and the memory trigger, and the new columns are on `ssx_missions`, `ssx_dumps` and `ssx_profiles`. All 8 existing missions are now `kind = main`. The changes only add things, so the deployed 03a code keeps working.
