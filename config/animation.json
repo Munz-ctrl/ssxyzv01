@@ -1,0 +1,41 @@
+{
+  "note": "Avatar animation and movement numbers (brief 03d, docs/ANIMATION.md). Code reads this file.",
+  "idle": {
+    "fps": 4,
+    "frames": 3,
+    "rows": ["down", "up", "left", "right"],
+    "ping_pong": true
+  },
+  "walk": {
+    "fps": 12,
+    "frames": 8,
+    "rows": ["down", "up", "left", "right", "down-right", "up-right", "up-left", "down-left"],
+    "speed_m_per_s": 1.4
+  },
+  "glitch": {
+    "note": "Tap to move without a walk sheet: flicker out with RGB split and scanline jitter, reappear on the target, settle. Out + in stays under 300 ms.",
+    "out_ms": 140,
+    "in_ms": 140,
+    "settle_ms": 160,
+    "split_m": 0.06
+  },
+  "camera_margin": {
+    "note": "Share of the screen kept around the avatar before the camera eases to keep it in view.",
+    "x": 0.12,
+    "y": 0.1
+  },
+  "start_tile": [3, 3],
+  "test_object": {
+    "note": "The 02b test box, now a clickable object. Set to null to hide it.",
+    "name": "test box",
+    "tile": [1, 4],
+    "size_m": 0.5
+  },
+  "sheet": {
+    "note": "Import checks. A legacy sheet may have a few stray pixels past the grid; frames are width / cols.",
+    "canvas_px": [800, 1000],
+    "max_bytes": 20971520,
+    "min_frame_px": 120,
+    "max_ankle_drift_px": 40
+  }
+}
