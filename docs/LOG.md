@@ -2,6 +2,61 @@
 
 Newest first.
 
+## 2026-12-06: brief 03f, objects (built, migration NOT applied, not deployed)
+
+`npm run typecheck` and `npm run build` pass. 164 tests pass; 13 of them are new, in `shared/objects.test.ts`, `api/_lib/tools/makeObject.test.ts` and `src/scene/Objects.test.ts`. Checked in a mocked session in headless Chrome at 390 x 844. Every `/api/objects` and `/api/dump` call was answered by a stub, with drawn stand-in cutouts. Screens are in `docs/screens/03f-*.png`. **Nothing has run against the real database, the object agent or Replicate yet.**
+
+**Waiting on Munzir for:**
+1. Apply `supabase/migrations/20261207_03f_objects.sql`. Until then the room has no objects: `/api/objects` answers 503 "objects are not switched on yet", the client shows an empty room, and inputs, missions and memory work as before. What the migration does:
+   - New library columns: `real_size_m`, `ref_image_path`, `ref_aspect`, `glb_path`, `source`, `created_by`, `prompt`, `name_key`, `shared`.
+   - New placement columns: `space`, `scale`, `verified`, `mission_id`, `memory_id`, `clickable`.
+   - `state` becomes `boxed | placed | stored`.
+   - One box per quest (a unique index).
+   - Players may update only `tile_x`, `tile_y` and `rotation` on their own placements.
+2. Deploy. `REPLICATE_API_TOKEN` is already used by the avatar; nothing new to set.
+
+**What works (in the mock):**
+1. **Reward box.** A finished main quest drops a box: from `/api/dump` after the missions check, or from `/api/mission/check`. The receipt adds "a box dropped in your room".
+   - **Drop:** the box has no tile yet. The scene sets it on the nearest free tile next to the avatar and tells the server. It falls in and thuds.
+   - **Open:** tap it, the avatar walks beside it, it opens with a new sound (`unbox`) and the object pops out (`03f-1-box-open-strip.png`). If the object is still being made, a note says so and the box stays shut.
+   - **Link:** the object carries the quest's `mission_id`, and its panel says "from a quest · ship the portfolio site".
+2. **Input photo.** `[ pic ]` in the input panel is live now: `[ take one now ]` or `[ from library ]`, plus a thumbnail you can tap to drop the photo. Text is still needed.
+   - **Sending:** the photo goes up first, then comes with the text. The sorter sees it.
+   - **The offer:** when the input routes `visual`, the receipt shows `[ add to my space · 20 🧊 ]`. Tapping it keeps the overlay open and starts the object (`03f-5-receipt-offer.png`).
+   - **Real and verified:** a photo taken just now with the camera makes the air max real and verified. It has the white sticker edge (`03f-5-airmax-closeup.png`), and its panel says "real · verified" with the drawn check.
+3. **Floor tile.** This lives in edit mode (hold 3 s), as in the 06 sketch. Tap a floor tile: the bar says `floor · tile 1, 2` and offers `[ + add object ]`. That opens a sheet with a few words or a photo (taken now or from the library), and the price is on the confirm button: `[ make it · 20 🧊 ]` (`03f-6-add-object-sheet.png`).
+   - **Words** make an imagined object: ghosted, with lower opacity and saturation (`03f-6-lamp-ghosted.png`).
+   - **A photo** makes a real one.
+4. **Memory.** Every possessions entry gets `[ place · 20 🧊 ]`. Once its object exists it shows `[ place ]` (free, brings it back out) or "in your space". A `my stuff` list of stored objects, each with `[ place ]`, sits under the possessions block (`03f-4-memory-my-stuff.png`).
+5. **Object panel.** Tap an object: the avatar walks beside it, the object floats, and the panel shows its name, origin, real or imagined, and verified (`03f-2-panel.png`). The panel sits under the HUD so the object stays in view.
+   - **Move:** a hint says "tap a free tile for leather suitcase", and the next floor tap moves it there.
+   - **Rotate:** a quarter turn. The footprint swaps and the card mirrors.
+   - **Store:** puts it in my stuff.
+   - **Remove:** asks "remove it for good?" first.
+   - **Closing:** the panel closes when the avatar walks more than 2 tiles away, like the 03y box.
+   - **Checked:** rotate, move, store and place from my stuff all ran.
+6. **Rendering.** Each object is a camera-facing card of its cutout, sized from the real size: the real height plus the top as the camera sees it.
+   - **Placement:** the card stands at the footprint centre, sunk so the picture's bottom edge lands on the front corner. It sits on the 03y soft round shadow.
+   - **Glow:** a faint glow pulses around every object; it is a soft gradient, so it never reads as the sticker edge.
+   - **Taps:** a tap on the clear corners of a card falls through to whatever is behind it.
+   - **Walking:** footprints are blocked tiles, so the 03y2 smoothed path goes around them.
+7. **Jobs.** Object jobs advance one step per poll, every 3 s, like the avatar. A finished job reloads the room and the wallet. A failed one says why. A job still working when the app was closed is picked up on load.
+
+**Decisions and conflicts with the brief:**
+- **Who names the reward.** The brief says the missions agent names the object. But checking a quest by hand never runs the missions agent, so the object agent names it from the quest title when the box drops. Same result, one path for both ways a quest can finish.
+- **The floor tile add is in edit mode.** A plain floor tap walks, so "tap an empty tile" there would fight walking. The 06 sketch puts Add Asset in edit mode's floor selection.
+- **Reuse.** Typed, reward and memory requests reuse a shared library object when the names match at 0.8 or better (token overlap; `config/objects.json` `reuse.similarity`). A player's own photos never match the library: their pictures are private (`shared = false`, in their own folder). A reused object costs the same as a new one. Reuse is covered by the unit tests in `makeObject.test.ts`, not in the browser.
+- **Tiles.** The server checks every tile: inside the room, off other objects, no wall through the footprint. An object with no tile (a reward, something placed from memory or my stuff) is set down by the client next to the avatar, using the same rule (`fits` now lives in `shared/objects.ts`).
+- **Rotation** is a quarter turn of the footprint plus a mirrored card for 90 and 270. There is one picture per object, so it is never a true back view.
+- **Not wired:** `proof_bonus.live_photo_item` (an extra reward for a live object photo). `glb_path` stays empty.
+- **Prices:** `costs.item` is 20, a placeholder until the economy session. Rewards are free.
+
+**Not checked:**
+- Real generation: the Nano Banana prompt, the cutout, or the sizes from the object agent.
+- Picture urls signed by the real storage, and how the cards look with real cutouts.
+- Landscape layout of the new panel and sheet.
+- Anything on a real phone.
+
 ## 2026-12-05: brief 03y2, movement tweaks (built, not deployed)
 
 `npm run typecheck` and `npm run build` pass. 151 tests pass, 5 of them new (straight lines in `shared/walk.test.ts`). Checked in a mocked session in headless Chrome at 390 x 844. Screens are in `docs/screens/03y2-*.png`; the trail pictures stack frames of one walk. **Not checked on a real phone**: speed, lag and touch feel need your hands after a deploy.

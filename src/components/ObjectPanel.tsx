@@ -35,7 +35,7 @@ export function ObjectPanel({ item, game, busy, onAct, onClose }: Props) {
   const [confirm, setConfirm] = useState(false);
   const name = item.object?.name ?? 'something';
   return (
-    <div className="object-panel">
+    <div className="object-panel object-info">
       <div className="card-head">
         <span>{name}</span>
         <CloseX onClose={onClose} />

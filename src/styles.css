@@ -1523,3 +1523,16 @@ div.memory-entry {
   padding: 4px 0;
   border-bottom: 1px dashed var(--dim);
 }
+
+/* the object panel sits under the hud so the object it describes stays in view, floating */
+.object-panel.object-info {
+  top: 15%;
+  width: min(260px, calc(100% - 2 * var(--pad)));
+}
+
+@media (orientation: landscape) {
+  .object-panel.object-info {
+    top: 22%;
+    left: 29%;
+  }
+}

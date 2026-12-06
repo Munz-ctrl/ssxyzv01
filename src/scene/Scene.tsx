@@ -235,7 +235,11 @@ export default function Scene({
     const [w, h] = viewport.split('x').map(Number);
     for (const t of offscreenTiles(w, h)) takenNow.add(tileKey(t));
     for (const o of objects) {
-      if (o.tile || o.state === 'stored' || asked.current.has(o.id)) continue;
+      if (o.tile || o.state === 'stored') {
+        asked.current.delete(o.id); // set down (or put away): it may come back out later
+        continue;
+      }
+      if (asked.current.has(o.id)) continue;
       if (o.state === 'placed' && !o.object) continue; // nothing to draw yet
       const tile = dropTile(o, walker.tile, ROOM.width, ROOM.depth, takenNow, roomData.walls.map((wall) => wall.edge));
       if (!tile) continue;

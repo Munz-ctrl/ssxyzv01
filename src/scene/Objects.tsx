@@ -157,16 +157,18 @@ function cardMaterial(map: Texture) {
         }
         col = mix(col, vec3(1.0), ring / max(ring + a, 1e-4));
         float body = max(a, ring);
-        // the clickable glow: soft, wide, pulsing
+        // the clickable glow: a faint soft gradient (an average, not an edge), pulsing; it must
+        // never read as the sticker
         float halo = 0.0;
         if (glow > 0.001) {
           vec2 far = edge * ${(GLOW_PX / R.sticker_px).toFixed(3)};
+          float sum = 0.0;
           for (int i = 0; i < 12; i++) {
             float t = float(i) * 0.5236;
             vec2 o = vec2(cos(t), sin(t)) * far;
-            halo = max(halo, max(alphaAt(uv + o), alphaAt(uv + o * 0.5)));
+            sum += alphaAt(uv + o) + alphaAt(uv + o * 0.55);
           }
-          halo = smoothstep(0.1, 0.7, halo) * (1.0 - smoothstep(0.05, 0.5, body)) * glow;
+          halo = (sum / 24.0) * (1.0 - smoothstep(0.05, 0.5, body)) * glow;
         }
         col = mix(col, vec3(1.0), halo / max(halo + body, 1e-4));
         float alpha = max(body * opacity, halo);
@@ -261,7 +263,7 @@ export function ObjectCard({
     u.sticker.value = real ? 1 : 0;
     u.opacity.value = real ? 1 : R.imagined_opacity;
     u.saturation.value = real ? 1 : R.imagined_saturation;
-    u.glow.value = 0.18 + 0.5 * wave;
+    u.glow.value = 0.1 + 0.3 * wave;
     invalidate(); // the glow never stops
   });
 
