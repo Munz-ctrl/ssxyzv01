@@ -7,7 +7,8 @@ import { applyWallOps, setTexture, type Edge, type Room, type SurfaceTarget, typ
 import { CornerMenu, type Corner } from './components/CornerMenu';
 import { Nav, type Window } from './components/Nav';
 import { RewardOverlay, rewardFrom, type Reward } from './components/RewardOverlay';
-import { RoomEditor, type Selection, type SurfaceChoice } from './components/RoomEditor';
+import { ObjectPanel } from './components/ObjectPanel';
+import { RoomEditor, type ObjectChoice, type Selection, type SurfaceChoice } from './components/RoomEditor';
 import { CloseX, Sheet } from './components/Sheet';
 import {
   animationNews,
@@ -20,6 +21,15 @@ import {
   editWalls,
   keepAvatar,
   loadGame,
+  loadObjects,
+  makeObject,
+  objectAct,
+  objectFromDump,
+  objectFromMemory,
+  objectStatus,
+  type ObjectAction,
+  type ObjectOffer,
+  type PlacedObject,
   photoSurface,
   requestWalk,
   SESSION_ENDED,
@@ -28,7 +38,7 @@ import {
   textureUrls,
   type Game,
 } from './lib/data';
-import { installTapSound, levelUp } from './lib/sfx';
+import { installTapSound, levelUp, unbox } from './lib/sfx';
 import { supabase } from './lib/supabase';
 import { installNoCallout } from './lib/swipe';
 import { Admin } from './screens/Admin';
@@ -40,6 +50,7 @@ import { MissionCenter } from './screens/MissionCenter';
 import { MyAvatar, type AvatarChoice } from './screens/MyAvatar';
 import { Reset } from './screens/Reset';
 import { ROOM_RULES, type ScenePick } from './scene/camera';
+import type { Tile } from '../shared/walk';
 
 // three.js is a big chunk: load it after the first paint so sign in stays fast
 const Scene = lazy(() => import('./scene/Scene'));
@@ -107,6 +118,15 @@ export function App() {
   const [roomNote, setRoomNote] = useState('');
   const pending = useRef(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const [floorTile, setFloorTile] = useState<Tile | null>(null);
+
+  // objects (brief 03f)
+  const [objects, setObjects] = useState<PlacedObject[] | undefined>(undefined);
+  const [objectJobs, setObjectJobs] = useState<{ id: string; box: boolean }[]>([]);
+  const [openObject, setOpenObject] = useState<string | null>(null);
+  const [moving, setMoving] = useState<string | null>(null);
+  const [objectNote, setObjectNote] = useState('');
+  const [objectBusy, setObjectBusy] = useState(false);
 
   useEffect(() => installTapSound(), []);
   useEffect(() => installNoCallout(), []);
@@ -159,8 +179,190 @@ export function App() {
     setSelection(null);
     setRoom(null);
     setSurfaceJob(null);
+    setObjects(undefined);
+    setObjectJobs([]);
+    setOpenObject(null);
+    setMoving(null);
     void refresh();
   }, [refresh]);
+
+  // Objects come from /api/objects (pictures are signed there). Jobs still working are picked up.
+  const reloadObjects = useCallback(async () => {
+    if (!user) return;
+    const view = await loadObjects();
+    setObjects(view.objects);
+    setObjectJobs((jobs) => {
+      const next = [...jobs];
+      for (const j of view.jobs) if (!next.some((x) => x.id === j.id)) next.push({ id: j.id, box: !!j.room_object_id });
+      return next;
+    });
+  }, [user]);
+
+  useEffect(() => {
+    void reloadObjects();
+  }, [reloadObjects]);
+
+  useEffect(() => {
+    if (!objectNote) return;
+    const timer = setTimeout(() => setObjectNote(''), NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [objectNote]);
+
+  // Each poll moves every object job one step on the server; a finished one reloads the room.
+  const jobKey = objectJobs.map((j) => j.id).join(',');
+  useEffect(() => {
+    if (!jobKey) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      const ids = jobKey.split(',');
+      const finished: string[] = [];
+      for (const id of ids) {
+        try {
+          const job = await objectStatus(id);
+          if (job.status === 'working') continue;
+          finished.push(id);
+          if (job.status === 'failed') setObjectNote(job.error ?? 'that did not work. try again.');
+        } catch {
+          // try again next poll
+        }
+      }
+      if (stopped) return;
+      if (finished.length) {
+        setObjectJobs((jobs) => jobs.filter((j) => !finished.includes(j.id)));
+        await Promise.all([reloadObjects(), refresh()]);
+      } else timer = setTimeout(tick, POLL_MS);
+    };
+    timer = setTimeout(tick, POLL_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [jobKey, reloadObjects, refresh]);
+
+  const objectStarted = useCallback((jobId: string, box = false) => {
+    setObjectJobs((jobs) => (jobs.some((j) => j.id === jobId) ? jobs : [...jobs, { id: jobId, box }]));
+  }, []);
+
+  // optimistic: the room shows the change at once; a failure says why and reloads
+  const actOn = useCallback(
+    async (id: string, action: ObjectAction, tile?: Tile | null, local?: (o: PlacedObject) => PlacedObject | null) => {
+      if (local) setObjects((os) => os?.flatMap((o) => (o.id === id ? (local(o) ?? []) : [o])));
+      try {
+        return await objectAct(id, action, tile);
+      } catch (err) {
+        setObjectNote(message(err));
+        await reloadObjects();
+        return null;
+      }
+    },
+    [reloadObjects],
+  );
+
+  // the scene set an object without a tile down near the avatar
+  const dropObject = useCallback(
+    (id: string, tile: Tile) => void actOn(id, 'drop', tile, (o) => ({ ...o, tile })),
+    [actOn],
+  );
+
+  // the avatar reached a reward box: open it, or say it is still being made
+  const openBox = useCallback(
+    async (id: string) => {
+      const r = await actOn(id, 'open');
+      if (!r) return;
+      if (r.waiting) return setObjectNote('still making what is inside. check back soon.');
+      unbox();
+      await reloadObjects();
+    },
+    [actOn, reloadObjects],
+  );
+
+  async function panelAct(action: ObjectAction | 'move') {
+    const id = openObject;
+    if (!id || objectBusy) return;
+    if (action === 'move') {
+      setMoving(id);
+      setOpenObject(null);
+      return;
+    }
+    setObjectBusy(true);
+    const local =
+      action === 'rotate'
+        ? (o: PlacedObject) => ({ ...o, rotation: (o.rotation + 90) % 360 })
+        : action === 'store'
+          ? (o: PlacedObject) => ({ ...o, state: 'stored' as const, tile: null })
+          : action === 'remove'
+            ? () => null
+            : undefined;
+    const r = await actOn(id, action as ObjectAction, null, local);
+    if (r && (action === 'store' || action === 'remove')) setOpenObject(null);
+    setObjectBusy(false);
+  }
+
+  const placeAt = useCallback(
+    async (tile: Tile) => {
+      const id = moving;
+      setMoving(null);
+      if (!id) return;
+      await actOn(id, 'move', tile, (o) => ({ ...o, tile }));
+    },
+    [moving, actOn],
+  );
+
+  // the receipt's offer: the photo that came with the input joins the space
+  const takeOffer = useCallback(
+    async (offer: ObjectOffer): Promise<string | null> => {
+      try {
+        const r = await objectFromDump(offer.dump_id);
+        objectStarted(r.job_id);
+        void refresh();
+        return null;
+      } catch (err) {
+        return message(err);
+      }
+    },
+    [objectStarted, refresh],
+  );
+
+  async function addObject(choice: ObjectChoice): Promise<boolean> {
+    try {
+      const r = await makeObject({ ...choice, tile: floorTile });
+      objectStarted(r.job_id);
+      setRoomNote('making it. it shows up here when it is ready.');
+      void refresh();
+      return true;
+    } catch (err) {
+      setRoomNote(message(err));
+      return false;
+    }
+  }
+
+  const placeFromMemory = useCallback(
+    async (memoryId: string): Promise<string | null> => {
+      try {
+        const r = await objectFromMemory(memoryId);
+        if (r.job_id) objectStarted(r.job_id);
+        await Promise.all([reloadObjects(), refresh()]);
+        return null;
+      } catch (err) {
+        return message(err);
+      }
+    },
+    [objectStarted, reloadObjects, refresh],
+  );
+
+  const placeStored = useCallback(
+    async (id: string): Promise<string | null> => {
+      try {
+        await objectAct(id, 'place');
+        await reloadObjects();
+        return null;
+      } catch (err) {
+        return message(err);
+      }
+    },
+    [reloadObjects],
+  );
 
   // the room follows the server copy, except while an edit is still on its way
   const serverRoom = game?.room ?? null;
@@ -273,7 +475,12 @@ export function App() {
 
   function pick(p: ScenePick) {
     if (!editing) return;
-    if (p.kind === 'floor') setSelection((s) => (s === 'floor' ? null : 'floor'));
+    if (p.kind === 'floor') {
+      // the same tile again lets go; another tile moves the selection there
+      const again = selection === 'floor' && (!p.tile || (floorTile && floorTile[0] === p.tile[0] && floorTile[1] === p.tile[1]));
+      setSelection(again ? null : 'floor');
+      setFloorTile(again ? null : (p.tile ?? null));
+    }
     else if (p.kind === 'edge') setSelection((s) => (s && s !== 'floor' && sameEdge(s, p.edge) ? null : p.edge));
     else setSelection(null);
   }
@@ -345,8 +552,9 @@ export function App() {
       counting.current = true;
       setReward(rewardFrom(result, ++rewardKey.current));
       void refresh();
+      if (result.boxes) void reloadObjects(); // a finished main quest dropped a reward box (03f)
     },
-    [refresh],
+    [refresh, reloadObjects],
   );
 
   // Once per sign in: overdue walk requests are refunded and a sheet that went live is announced
@@ -434,6 +642,8 @@ export function App() {
 
   function enterEdit() {
     setCorner(null);
+    setOpenObject(null);
+    setMoving(null);
     setInputOpen(false);
     setReward(null);
     counting.current = false;
@@ -486,6 +696,9 @@ export function App() {
   const avatarSheet = slot === 'avatar' && game;
   // who stands in the room: a belt pick on its way, your active avatar, a preset, or the placeholder
   const standing = picked ?? (avatar ? { url: avatar.url, heightM: avatar.heightM } : game?.preset ? { url: presetUrl(game.preset), heightM: 1.8 } : null);
+  const panelObject = openObject && !editing && !slot && !moving ? (objects?.find((o) => o.id === openObject && o.state === 'placed') ?? null) : null;
+  const movingObject = moving && !editing ? (objects?.find((o) => o.id === moving) ?? null) : null;
+  const makingObject = objectJobs.some((j) => !j.box);
 
   return (
     <Shell
@@ -506,7 +719,14 @@ export function App() {
         avatarOpen: slot === 'avatar',
         onOpen: setOpened,
         opened: opened && !editing && !slot ? opened : null,
-        onCloseObject: () => setOpened(null),
+        onCloseObject: () => (setOpened(null), setOpenObject(null)),
+        objects,
+        openObject: panelObject?.id ?? null,
+        onObject: (id) => (setOpened(null), setOpenObject(id)),
+        onBox: (id) => void openBox(id),
+        onDropObject: dropObject,
+        placing: !!movingObject,
+        onPlaceAt: (t) => void placeAt(t),
       }}
       hud={[`user · ${name}`, game?.location ? `location · ${game.location}` : '']}
       hudAction={
@@ -541,10 +761,14 @@ export function App() {
             onWalls={changeWalls}
             onSurface={changeSurface}
             onDone={leaveEdit}
+            floorTile={floorTile}
+            onAddObject={addObject}
           />
         )}
         {game && slot === 'missions' && <MissionCenter game={game} onDone={showReward} onChanged={refresh} onClose={() => setPanel(null)} />}
-        {game && slot === 'memory' && <Memory game={game} onChanged={refresh} onClose={() => setPanel(null)} />}
+        {game && slot === 'memory' && (
+          <Memory game={game} onChanged={refresh} onClose={() => setPanel(null)} objects={objects} onPlace={placeFromMemory} onPlaceStored={placeStored} />
+        )}
         {game && slot === 'history' && <History game={game} onClose={() => setPanel(null)} />}
         {avatarSheet && (
           <MyAvatar
@@ -560,7 +784,25 @@ export function App() {
             onRequestWalk={askWalk}
           />
         )}
-        {!editing && !slot && !inputOpen && (unreviewed || avatarNote) && (
+        {movingObject && !slot && !inputOpen && (
+          <div className="review">
+            <span>tap a free tile for {movingObject.object?.name ?? 'it'}</span>
+            <button className="btn" onClick={() => setMoving(null)}>
+              [ cancel ]
+            </button>
+          </div>
+        )}
+        {!movingObject && !editing && !slot && !inputOpen && (objectNote || makingObject) && !(unreviewed || avatarNote) && (
+          <div className="review">
+            <span>{objectNote || 'making your object...'}</span>
+            {objectNote && (
+              <button className="btn" onClick={() => setObjectNote('')}>
+                [ ok ]
+              </button>
+            )}
+          </div>
+        )}
+        {!movingObject && !editing && !slot && !inputOpen && (unreviewed || avatarNote) && (
           <div className="review">
             {avatarNote ? (
               <>
@@ -591,7 +833,10 @@ export function App() {
             <p className="empty">coming soon</p>
           </div>
         )}
-        {reward && !editing && <RewardOverlay key={reward.key} reward={reward} onTick={tickReward} onClose={closeReward} />}
+        {panelObject && (
+          <ObjectPanel key={panelObject.id} item={panelObject} game={game} busy={objectBusy} onAct={(a) => void panelAct(a)} onClose={() => setOpenObject(null)} />
+        )}
+        {reward && !editing && <RewardOverlay key={reward.key} reward={reward} onTick={tickReward} onClose={closeReward} onOffer={takeOffer} />}
       </main>
 
       <footer className="bar">

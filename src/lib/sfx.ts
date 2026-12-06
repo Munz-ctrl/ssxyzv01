@@ -187,6 +187,16 @@ export function drop() {
   if (c) tone(c, { from: 700, to: 300, seconds: 0.16, volume: 0.05, type: 'sine' });
 }
 
+// A reward box opens (03f): a soft pop, then a bright little rise.
+export function unbox() {
+  const c = audio();
+  if (!c) return;
+  tone(c, { from: 180, to: 70, seconds: 0.08, volume: 0.12, type: 'triangle' });
+  tone(c, { from: 660, at: 0.06, seconds: 0.1, volume: 0.06, type: 'sine' });
+  tone(c, { from: 990, at: 0.13, seconds: 0.12, volume: 0.06, type: 'sine' });
+  tone(c, { from: 1320, at: 0.21, seconds: 0.22, volume: 0.05, type: 'sine' });
+}
+
 // The avatar sets off, and arrives.
 export function walkStart() {
   const c = audio();

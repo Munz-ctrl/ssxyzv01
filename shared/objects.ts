@@ -1,6 +1,6 @@
 // Objects (brief 03f): the numbers both sides agree on. Pure functions, no I/O.
 
-import type { Tile } from './walk.js';
+import { tileKey, type Tile } from './walk.js';
 
 export type Size3 = [number, number, number]; // [width, depth, height] meters
 export type Rotation = 0 | 90 | 180 | 270;
@@ -33,6 +33,20 @@ export function footprintTiles(tile: Tile, size: Size3, rotation: number): Tile[
 export function footprintCenter(tile: Tile, size: Size3, rotation: number): [number, number] {
   const [tw, td] = footprint(size, rotation);
   return [tile[0] + tw / 2, tile[1] + td / 2];
+}
+
+// The footprint fits: inside the room, on no other object, and no wall runs through it.
+export function fits(tiles: Tile[], width: number, depth: number, taken: Set<string>, walls: [number, number, 'x' | 'z'][]): boolean {
+  const keys = new Set(tiles.map(tileKey));
+  for (const [i, j] of tiles) {
+    if (i < 0 || j < 0 || i >= width || j >= depth || taken.has(tileKey([i, j]))) return false;
+  }
+  for (const [i, j, a] of walls) {
+    // a wall edge with tiles of this footprint on both sides cuts through it
+    const sides: [Tile, Tile] = a === 'x' ? [[i, j - 1], [i, j]] : [[i - 1, j], [i, j]];
+    if (keys.has(tileKey(sides[0])) && keys.has(tileKey(sides[1]))) return false;
+  }
+  return true;
 }
 
 export function clampSize(size: unknown, min: number, max: number): Size3 {

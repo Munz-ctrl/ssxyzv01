@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RISK_TEXT } from '../../shared/receipt';
-import type { ApiResult } from '../lib/data';
+import type { ApiResult, ObjectOffer } from '../lib/data';
 import { cube, fill, thud } from '../lib/sfx';
 
 // The receipt overlay (brief 03a): after an input or a mission check-off, the cubes count up from
@@ -12,6 +12,7 @@ export interface Reward {
   kind: 'reward' | 'spam' | 'risk';
   cubes: number;
   lines: string[];
+  offer?: ObjectOffer; // 03f: add the thing in the photo to the player's space
 }
 
 const SHOW_MS = 10000;
@@ -30,17 +31,20 @@ export function rewardFrom(result: ApiResult, key: number): Reward {
   }
   const cubes = Math.max(0, result.cubes_awarded ?? 0);
   if (receipt[0]?.kind === 'spam' && !cubes && !lines.length) return { key, kind: 'spam', cubes: 0, lines: [] };
-  return { key, kind: 'reward', cubes, lines };
+  return { key, kind: 'reward', cubes, lines, ...(result.offer ? { offer: result.offer } : {}) };
 }
 
 interface Props {
   reward: Reward;
   onTick: (n: number) => void; // add n to the shown cube count and level bar
   onClose: () => void;
+  onOffer?: (offer: ObjectOffer) => Promise<string | null>; // null = started; else what went wrong
 }
 
-export function RewardOverlay({ reward, onTick, onClose }: Props) {
+export function RewardOverlay({ reward, onTick, onClose, onOffer }: Props) {
   const [count, setCount] = useState(0);
+  const [offer, setOffer] = useState<'idle' | 'sending' | 'done'>('idle');
+  const [offerError, setOfferError] = useState('');
   const [counted, setCounted] = useState(false);
   const tick = useRef(onTick);
   tick.current = onTick;
@@ -112,6 +116,25 @@ export function RewardOverlay({ reward, onTick, onClose }: Props) {
             {line}
           </div>
         ))}
+      {counted && reward.offer && onOffer && (
+        <button
+          className="btn overlay-offer"
+          disabled={offer !== 'idle'}
+          onClick={(e) => {
+            e.stopPropagation(); // the button does not dismiss the overlay
+            const o = reward.offer!;
+            setOffer('sending');
+            setOfferError('');
+            void onOffer(o).then((err) => {
+              setOffer(err ? 'idle' : 'done');
+              setOfferError(err ?? '');
+            });
+          }}
+        >
+          {offer === 'done' ? '[ making it ]' : offer === 'sending' ? '[ ... ]' : `[ add to my space · ${reward.offer.cost} 🧊 ]`}
+        </button>
+      )}
+      {offerError && <div className="overlay-line">{offerError}</div>}
     </div>
   );
 }

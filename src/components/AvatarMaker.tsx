@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import cubeRules from '../../config/cubes.json';
 import { heightFromCm, heightFromFeet } from '../../shared/height';
-import { startAvatar } from '../lib/data';
+import { isLive, startAvatar } from '../lib/data';
 
 const MAX_PHOTOS = 3;
 // A photo counts as taken in the moment when it came from the camera input and is this fresh.
-const LIVE_MS = 2 * 60 * 1000;
 
 interface Photo {
   file: File;
@@ -46,8 +45,7 @@ export function AvatarMaker({ free, wallet, onStarted, onCancel }: Props) {
   function addPhotos(list: FileList | null, camera: boolean) {
     if (!list) return;
     // Copy the files now: the input is cleared right after this call, which empties the live FileList.
-    const now = Date.now();
-    const files = Array.from(list).map((file) => ({ file, live: camera && now - file.lastModified < LIVE_MS }));
+    const files = Array.from(list).map((file) => ({ file, live: isLive(file, camera) }));
     setPhotos((p) => [...p, ...files].slice(0, MAX_PHOTOS));
   }
 

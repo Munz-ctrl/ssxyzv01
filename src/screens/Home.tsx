@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import nudgeConfig from '../../config/nudges.json';
-import { sendDump, type ApiResult } from '../lib/data';
+import { isLive, sendDump, type ApiResult, type InputPhoto } from '../lib/data';
 
 const NUDGE_MS = 4000;
 const FADE_MS = 400;
@@ -58,11 +58,28 @@ export function Home({ open, onClose, onSent }: Props) {
   const [nudge, setNudge] = useState(0);
   const [faded, setFaded] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [photo, setPhoto] = useState<InputPhoto | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [preview, setPreview] = useState('');
   const spoke = useRef(false);
   const recognition = useRef<Recognition | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => () => recognition.current?.stop(), []);
+
+  useEffect(() => {
+    if (!photo) return setPreview('');
+    const url = URL.createObjectURL(photo.file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
+
+  function choosePhoto(list: FileList | null, camera: boolean) {
+    const file = list?.[0];
+    if (!file) return;
+    setPhoto({ file, live: isLive(file, camera) });
+    setPicking(false);
+  }
 
   useEffect(() => {
     if (!open) return recognition.current?.stop();
@@ -128,8 +145,9 @@ export function Home({ open, onClose, onSent }: Props) {
     setSending(true);
     setError('');
     try {
-      const result = await sendDump(dump, spoke.current ? 'voice' : 'text');
+      const result = await sendDump(dump, spoke.current ? 'voice' : 'text', photo);
       setText('');
+      setPhoto(null);
       spoke.current = false;
       onSent(result);
     } catch (err) {
@@ -172,14 +190,33 @@ export function Home({ open, onClose, onSent }: Props) {
             {listening ? '[ stop ]' : '[ mic ]'}
           </button>
         )}
-        {/* /api/dump takes text only for now: the photo path comes later */}
-        <button className="btn" disabled title="soon">
-          [ pic ] <span className="soon">soon</span>
+        <button className={`btn ${picking ? 'on' : ''}`} onClick={() => setPicking((p) => !p)} disabled={sending}>
+          [ pic ]
         </button>
         <button className="btn send" onClick={() => void send()} disabled={sending || !text.trim()}>
           {sending ? '[ ... ]' : '[ send ]'}
         </button>
       </div>
+      {picking && (
+        <div className="row">
+          <label className="btn">
+            [ take one now ]
+            <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => (choosePhoto(e.target.files, true), (e.target.value = ''))} />
+          </label>
+          <label className="btn">
+            [ from library ]
+            <input type="file" accept="image/*" hidden onChange={(e) => (choosePhoto(e.target.files, false), (e.target.value = ''))} />
+          </label>
+        </div>
+      )}
+      {photo && (
+        <div className="row input-photo">
+          <button className="thumb" onClick={() => setPhoto(null)} aria-label="remove photo">
+            {preview && <img src={preview} alt="" />}
+          </button>
+          <span className="empty">{photo.live ? 'taken now. say what it is.' : 'from your library. say what it is.'}</span>
+        </div>
+      )}
       {error && <p className="error">{error}</p>}
     </section>
   );

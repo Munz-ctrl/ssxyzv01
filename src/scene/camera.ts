@@ -119,7 +119,7 @@ export function avatarPlane() {
 }
 
 // What a tap in the room landed on.
-export type ScenePick = { kind: 'avatar' } | { kind: 'floor' } | { kind: 'edge'; edge: Edge } | { kind: 'none' };
+export type ScenePick = { kind: 'avatar' } | { kind: 'floor'; tile?: Tile } | { kind: 'edge'; edge: Edge } | { kind: 'none' };
 
 // A floor tap near a grid line picks that 1 m segment; anywhere else picks the floor.
 export function pickOnFloor(x: number, z: number, toleranceM: number): ScenePick {

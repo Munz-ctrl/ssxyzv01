@@ -15,7 +15,8 @@ import {
 } from 'three';
 import anim from '../../config/animation.json';
 import { defaultRoom, type Edge, type Room, type WallRun } from '../../shared/room';
-import { makeGrid, type Grid, type Tile } from '../../shared/walk';
+import { makeGrid, tileKey, type Grid, type Tile } from '../../shared/walk';
+import type { PlacedObject } from '../lib/data';
 import { holdDone, holdStart, tap as tapSound, thud } from '../lib/sfx';
 import {
   AVATAR,
@@ -42,6 +43,7 @@ import { EXPOSURE, getSun, setSun, type Sun, SUN_DEFAULT, subscribeSun, sunDirec
 import { setLook, surfaceMaterial } from './surfaceMaterial';
 import { ClickableBox, PlayerShadow, PlayerSprite, type Sheets, Walker } from './Player';
 import { useTexture, Walls } from './Walls';
+import { type Drawn, dropTile, ObjectCard, opaqueAt, type Pickable, pictureUv, RewardBox, tilesOf } from './Objects';
 
 // New players stand in the room as the placeholder until they make their own avatar.
 const PRESETS_DIR = '/avatars/';
@@ -101,6 +103,14 @@ interface SceneProps {
   onAvatar?: (open: boolean) => void; // the avatar was tapped: zoomed in (open My Avatar) or back out (03d2)
   avatarOpen?: boolean; // My Avatar is open; when it closes the camera eases back out
   onCloseObject?: () => void; // the avatar walked away from the open object
+  // objects (03f)
+  objects?: PlacedObject[]; // undefined until loaded
+  openObject?: string | null; // the room object whose panel is open: it floats
+  onObject?: (id: string) => void; // the avatar reached an object it was sent to
+  onBox?: (id: string) => void; // the avatar reached a reward box
+  onDropObject?: (id: string, tile: Tile) => void; // an object without a tile was set down here
+  placing?: boolean; // move mode: the next floor tap goes to onPlaceAt instead of walking
+  onPlaceAt?: (tile: Tile) => void;
 }
 
 interface HoldRing {
@@ -141,6 +151,13 @@ export default function Scene({
   onCloseObject,
   onAvatar,
   avatarOpen = false,
+  objects,
+  openObject = null,
+  onObject,
+  onBox,
+  onDropObject,
+  placing = false,
+  onPlaceAt,
 }: SceneProps) {
   const [ring, setRing] = useState<HoldRing | null>(null);
   const [debug] = useState(debugCam);
@@ -152,6 +169,8 @@ export default function Scene({
   const walls = useRef<Group>(null);
   const roomData = useMemo(() => layout ?? defaultRoom(ROOM_RULES), [layout]);
   const walker = useRef(new Walker(PLAYER_TILE)).current;
+  const closeObject = useRef(onCloseObject);
+  closeObject.current = onCloseObject;
   const [playerTile, setPlayerTile] = useState<Tile>(PLAYER_TILE);
   walker.onTile = setPlayerTile;
   const testBox = useRef<Mesh | null>(null);
@@ -174,7 +193,26 @@ export default function Scene({
   const bakedShadow = url.startsWith(PRESETS_DIR);
   const player = tileCenter(...playerTile); // walls cut away by the tile the avatar stands on
 
-  const items: Tile[] = [...(TEST_OBJECT ? [TEST_OBJECT.tile] : []), ...boxes.map((b) => b.tile)];
+  // objects with a tile: placed ones with their picture, and boxes (03f)
+  const drawn = (objects ?? []).filter((o): o is Drawn => !!o.tile && (o.state === 'boxed' || (o.state === 'placed' && !!o.object)));
+  const objectTiles = drawn.flatMap(tilesOf);
+  const pickables = useRef(new Map<string, { pick: Pickable; mesh: Mesh }>()).current;
+  const registerPick = useRef((p: Pickable, mesh: Mesh | null) => {
+    if (mesh) pickables.set(p.id, { pick: p, mesh });
+    else pickables.delete(p.id);
+  }).current;
+  // a box that turns up after the first load falls in; a box that opens leaves its object popping out
+  const knownBoxes = useRef<Set<string> | null>(null);
+  const wasBoxed = useRef(new Set<string>());
+  const boxIds = drawn.filter((o) => o.state === 'boxed').map((o) => o.id);
+  if (objects && !knownBoxes.current) knownBoxes.current = new Set(boxIds);
+  useEffect(() => {
+    if (!objects) return;
+    for (const id of boxIds) knownBoxes.current?.add(id);
+    wasBoxed.current = new Set(boxIds);
+  }, [objects]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const items: Tile[] = [...(TEST_OBJECT ? [TEST_OBJECT.tile] : []), ...boxes.map((b) => b.tile), ...objectTiles];
   const viewport = useSyncExternalStore(subscribeViewport, viewportKey);
   const walkGrid: Grid = useMemo(() => {
     const [w, h] = viewport.split('x').map(Number);
@@ -186,6 +224,36 @@ export default function Scene({
     for (let j = 0; j < ROOM.depth; j++) if (!taken.has(`${i},${j}`)) free.push([i, j]);
   }
 
+  // Objects with no tile yet (a reward box that just dropped, an object out of my stuff or just
+  // made): set each down near the avatar, once, and tell the server where.
+  const asked = useRef(new Set<string>());
+  const dropTo = useRef(onDropObject);
+  dropTo.current = onDropObject;
+  useEffect(() => {
+    if (!objects || !room) return;
+    const takenNow = new Set(items.map(tileKey));
+    const [w, h] = viewport.split('x').map(Number);
+    for (const t of offscreenTiles(w, h)) takenNow.add(tileKey(t));
+    for (const o of objects) {
+      if (o.tile || o.state === 'stored' || asked.current.has(o.id)) continue;
+      if (o.state === 'placed' && !o.object) continue; // nothing to draw yet
+      const tile = dropTile(o, walker.tile, ROOM.width, ROOM.depth, takenNow, roomData.walls.map((wall) => wall.edge));
+      if (!tile) continue;
+      asked.current.add(o.id);
+      for (const t of tilesOf({ ...o, tile })) takenNow.add(tileKey(t));
+      dropTo.current?.(o.id, tile);
+    }
+  }, [objects, room, viewport, roomData]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // an open object's panel closes once the avatar is more than 2 tiles from its footprint (03f)
+  useEffect(() => {
+    if (!openObject) return;
+    const o = drawn.find((d) => d.id === openObject);
+    if (!o) return;
+    const near = Math.min(...tilesOf(o).map(([i, j]) => Math.max(Math.abs(playerTile[0] - i), Math.abs(playerTile[1] - j))));
+    if (near > OBJECT_REACH_TILES) closeObject.current?.();
+  }, [openObject, playerTile]); // eslint-disable-line react-hooks/exhaustive-deps
+
   function dropBox() {
     if (!free.length) return;
     const tile = free[Math.floor(Math.random() * free.length)];
@@ -193,8 +261,6 @@ export default function Scene({
   }
 
   // an open object's panel closes once the avatar is more than 2 tiles away from it (03y)
-  const closeObject = useRef(onCloseObject);
-  closeObject.current = onCloseObject;
   useEffect(() => {
     if (!opened || !TEST_OBJECT || opened !== TEST_OBJECT.name) return;
     const [i, j] = TEST_OBJECT.tile;
@@ -219,6 +285,11 @@ export default function Scene({
               testBox={testBox}
               onOpen={(name) => onOpen?.(name)}
               onAvatar={(open) => onAvatar?.(open)}
+              pickables={pickables}
+              onObject={(id) => onObject?.(id)}
+              onBox={(id) => onBox?.(id)}
+              placing={placing}
+              onPlaceAt={(t) => onPlaceAt?.(t)}
               headM={headM}
               editing={editing}
               onPick={(p) => onPick?.(p)}
@@ -239,6 +310,15 @@ export default function Scene({
               {boxes.map((b) => (
                 <DropBox key={b.id} tile={b.tile} />
               ))}
+              {drawn.map((o) =>
+                o.state === 'boxed' ? (
+                  <RewardBox key={`box-${o.id}`} item={o} fresh={!knownBoxes.current?.has(o.id)} shadow={softShadow()} onRef={registerPick} />
+                ) : (
+                  <Suspense key={`obj-${o.id}`} fallback={null}>
+                    <ObjectCard item={o} open={openObject === o.id} pop={wasBoxed.current.has(o.id)} shadow={softShadow()} onRef={registerPick} />
+                  </Suspense>
+                ),
+              )}
               {debug && <DebugShapes />}
             </>
           )}
@@ -431,6 +511,11 @@ function Gestures({
   testBox,
   onOpen,
   onAvatar,
+  pickables,
+  onObject,
+  onBox,
+  placing,
+  onPlaceAt,
   headM,
   editing,
   onPick,
@@ -445,6 +530,11 @@ function Gestures({
   testBox: React.RefObject<Mesh | null>;
   onOpen: (name: string) => void;
   onAvatar: (open: boolean) => void;
+  pickables: Map<string, { pick: Pickable; mesh: Mesh }>;
+  onObject: (id: string) => void;
+  onBox: (id: string) => void;
+  placing: boolean;
+  onPlaceAt: (tile: Tile) => void;
   headM: number;
   editing: boolean;
   onPick: (p: ScenePick) => void;
@@ -455,8 +545,8 @@ function Gestures({
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
-  const latest = useRef({ editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen, onAvatar });
-  latest.current = { editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen, onAvatar };
+  const latest = useRef({ editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen, onAvatar, onObject, onBox, placing, onPlaceAt });
+  latest.current = { editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen, onAvatar, onObject, onBox, placing, onPlaceAt };
 
   useEffect(() => {
     const el = gl.domElement;
@@ -594,7 +684,7 @@ function Gestures({
     const hitPoint = new Vector3();
 
     function picked(e: PointerEvent) {
-      const { editing, onPick, headM, size, walkGrid, canWalk, onOpen, onAvatar } = latest.current;
+      const { editing, onPick, headM, size, walkGrid, canWalk, onOpen, onAvatar, onObject, onBox, placing, onPlaceAt } = latest.current;
       const player = walker.pos;
       const [x, y] = local(e);
       ndc.set((x / size.width) * 2 - 1, -(y / size.height) * 2 + 1);
@@ -633,7 +723,35 @@ function Gestures({
         return;
       }
 
+      const floorTile = (): Tile | null => (floorHit ? [Math.floor(floorHit.x + ROOM.width / 2), Math.floor(floorHit.z + ROOM.depth / 2)] : null);
+
+      // move mode (03f): the next floor tap is where the object goes
+      if (!editing && placing) {
+        const tile = floorTile();
+        if (tile) onPlaceAt(tile);
+        return;
+      }
+
       if (!editing) {
+        // an object or a reward box (03f): the nearest one under the tap, clear picture corners skipped
+        const hits = raycaster.intersectObjects([...pickables.values()].map((p) => p.mesh), false);
+        for (const h of hits) {
+          const entry = [...pickables.values()].find((p) => p.mesh === h.object);
+          if (!entry) continue;
+          const { pick } = entry;
+          if (pick.kind === 'box' && h.distance > floorT + 1e-6) continue;
+          if (pick.kind === 'card') {
+            const [u, v] = pictureUv(h.uv?.x ?? 0.5, h.uv?.y ?? 0.5, !!pick.flip);
+            if (!opaqueAt(pick.texture, u, v)) continue;
+          }
+          // walk beside the footprint tile nearest the avatar
+          const target = pick.tiles.reduce((best, t) => (Math.hypot(t[0] - walker.tile[0], t[1] - walker.tile[1]) < Math.hypot(best[0] - walker.tile[0], best[1] - walker.tile[1]) ? t : best), pick.tiles[0] ?? pick.tile);
+          tapSound();
+          view.follow = true;
+          walker.goBeside(walkGrid, target, canWalk, () => (pick.kind === 'box' ? onBox(pick.id) : onObject(pick.id)));
+          invalidate();
+          return;
+        }
         // a clickable object: walk (or glitch) beside it, face it, open it
         const box = testBox.current;
         const boxHit = box && TEST_OBJECT ? raycaster.intersectObject(box, false)[0] : undefined;
@@ -668,7 +786,9 @@ function Gestures({
         return;
       }
       if (floorHit) {
-        onPick(pickOnFloor(floorHit.x, floorHit.z, LINE_PICK_PX / (f.k * view.zoom)));
+        const p = pickOnFloor(floorHit.x, floorHit.z, LINE_PICK_PX / (f.k * view.zoom));
+        const tile = floorTile();
+        onPick(p.kind === 'floor' && tile ? { kind: 'floor', tile } : p);
         return;
       }
       onPick({ kind: 'none' });
@@ -688,7 +808,7 @@ function Gestures({
       el.removeEventListener('pointercancel', up);
       el.removeEventListener('wheel', wheel);
     };
-  }, [gl, camera, view, walls, invalidate, walker, testBox]);
+  }, [gl, camera, view, walls, invalidate, walker, testBox, pickables]);
 
   return null;
 }

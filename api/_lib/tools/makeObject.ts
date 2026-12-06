@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { bestMatch, clampSize, footprintTiles, nameKey, nextRotation, type Size3 } from '../../../shared/objects.js';
+import { bestMatch, clampSize, fits, footprintTiles, nameKey, nextRotation, type Size3 } from '../../../shared/objects.js';
 import type { Room } from '../../../shared/room.js';
 import { tileKey, type Tile } from '../../../shared/walk.js';
 import { admin, must, walletTotal } from '../http.js';
@@ -428,19 +428,8 @@ async function occupied(userId: string, skip: string | null): Promise<{ taken: S
   return { taken, room: await loadRoom(userId) };
 }
 
-// The footprint fits: inside the room, on no other object, and no wall runs through it.
-export function fits(tiles: Tile[], width: number, depth: number, taken: Set<string>, walls: [number, number, 'x' | 'z'][]): boolean {
-  const keys = new Set(tiles.map(tileKey));
-  for (const [i, j] of tiles) {
-    if (i < 0 || j < 0 || i >= width || j >= depth || taken.has(tileKey([i, j]))) return false;
-  }
-  for (const [i, j, a] of walls) {
-    // a wall edge with tiles of this footprint on both sides cuts through it
-    const sides: [Tile, Tile] = a === 'x' ? [[i, j - 1], [i, j]] : [[i - 1, j], [i, j]];
-    if (keys.has(tileKey(sides[0])) && keys.has(tileKey(sides[1]))) return false;
-  }
-  return true;
-}
+export { fits }; // shared/objects.ts: the client picks drop tiles with the same rule
+
 
 async function tilesFree(userId: string, tile: Tile, size: Size3, rotation: number, skip: string | null): Promise<boolean> {
   const { taken, room } = await occupied(userId, skip);

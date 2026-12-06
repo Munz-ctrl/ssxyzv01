@@ -7,6 +7,8 @@ import { ROOM_RULES } from '../scene/camera';
 import cubeRules from '../../config/cubes.json';
 import { localDay, type ReceiptLine } from '../../shared/receipt';
 import { readFit, type Fit } from '../../shared/sheet';
+import type { Size3 } from '../../shared/objects';
+import type { Tile } from '../../shared/walk';
 import { blockName, changesFrom } from './changes';
 import { supabase } from './supabase';
 
@@ -130,6 +132,15 @@ export interface ApiResult {
   wallet: number;
   level?: number;
   leveled_up?: boolean;
+  dump_id?: string;
+  boxes?: number; // 03f: reward boxes that dropped
+  offer?: ObjectOffer; // 03f: a photo of something the player owns can join their space
+}
+
+export interface ObjectOffer {
+  kind: 'object';
+  dump_id: string;
+  cost: number;
 }
 
 const tzOffsetMin = () => -new Date().getTimezoneOffset();
@@ -460,8 +471,28 @@ async function post<T = ApiResult>(path: string, body: Record<string, unknown>):
   return json as T;
 }
 
-export const sendDump = async (text: string, inputType: 'text' | 'voice') =>
-  post('/api/dump', { text, input_type: inputType, tz_offset_min: tzOffsetMin(), ...(await gpsFix()) });
+// A photo may come with the text (03f): it goes up first, into a one-time slot, then its path is
+// sent with the input. live = just taken with the camera.
+export interface InputPhoto {
+  file: File;
+  live: boolean;
+}
+
+export async function sendDump(text: string, inputType: 'text' | 'voice', photo?: InputPhoto | null) {
+  let extra: Record<string, unknown> = {};
+  if (photo) {
+    const blob = await shrink(photo.file);
+    const slot = await post<{ path: string; token: string }>('/api/dump', { action: 'photo' });
+    const { error } = await supabase.storage.from('ssx').uploadToSignedUrl(slot.path, slot.token, blob, { contentType: 'image/jpeg' });
+    if (error) throw new Error('photo upload failed. try again.');
+    extra = { photo_path: slot.path, live_photo: photo.live };
+  }
+  return post('/api/dump', { text, input_type: inputType, tz_offset_min: tzOffsetMin(), ...extra, ...(await gpsFix()) });
+}
+
+// A photo counts as taken now when it came from the camera a moment ago (03d2, 03f).
+export const LIVE_MS = 2 * 60 * 1000;
+export const isLive = (file: File, camera: boolean) => camera && Date.now() - file.lastModified < LIVE_MS;
 
 export const completeMission = (missionId: string) => post('/api/mission/check', { mission_id: missionId, tz_offset_min: tzOffsetMin() });
 
@@ -613,6 +644,75 @@ export async function photoSurface(target: SurfaceTarget, photo: File): Promise<
 }
 
 export const surfaceStatus = (jobId: string) => post<SurfaceJobView>('/api/room', { action: 'status', job_id: jobId });
+
+// objects (brief 03f)
+
+export type ObjectState = 'boxed' | 'placed' | 'stored';
+export type ObjectAction = 'drop' | 'move' | 'rotate' | 'store' | 'place' | 'remove' | 'open';
+
+export interface PlacedObject {
+  id: string;
+  state: ObjectState;
+  tile: Tile | null; // null = not set down yet: the client drops it near the avatar
+  rotation: number;
+  reality: 'real' | 'imagined';
+  verified: boolean;
+  mission_id: string | null;
+  memory_id: string | null;
+  source_dump_id: string | null;
+  created_at: string;
+  object: { id: string; name: string; size: Size3; aspect: number; url: string; source: string } | null; // null = still being made
+}
+
+export interface ObjectsView {
+  objects: PlacedObject[];
+  jobs: { id: string; step: string; room_object_id: string | null }[];
+}
+
+export interface ObjectJobView {
+  id: string;
+  status: 'working' | 'done' | 'failed';
+  step: string;
+  error?: string;
+  room_object_id?: string;
+}
+
+export const ITEM_PRICE = cubeRules.costs.item;
+const NO_OBJECTS: ObjectsView = { objects: [], jobs: [] };
+
+// Objects are extra: before the 03f migration (or offline) the room just has none.
+export async function loadObjects(): Promise<ObjectsView> {
+  try {
+    return await post<ObjectsView>('/api/objects', { action: 'list' });
+  } catch {
+    return NO_OBJECTS;
+  }
+}
+
+export const objectAct = (id: string, act: ObjectAction, tile?: Tile | null) =>
+  post<{ ok: true; waiting?: boolean }>('/api/objects', { action: 'act', id, do: act, ...(tile ? { tile } : {}) });
+
+export const objectStatus = (jobId: string) => post<ObjectJobView>('/api/objects', { action: 'status', job_id: jobId });
+
+// From a floor tile in edit mode: a few words (imagined) or a photo (real; verified when live).
+export async function makeObject(input: { prompt?: string; photo?: InputPhoto; tile?: Tile | null }): Promise<{ job_id: string; cost: number }> {
+  let photo: Record<string, unknown> = {};
+  if (input.photo) {
+    const blob = await shrink(input.photo.file);
+    const slot = await post<{ path: string; token: string }>('/api/objects', { action: 'prepare' });
+    const { error } = await supabase.storage.from('ssx').uploadToSignedUrl(slot.path, slot.token, blob, { contentType: 'image/jpeg' });
+    if (error) throw new Error('photo upload failed. try again.');
+    photo = { photo_path: slot.path, live: input.photo.live };
+  }
+  return post('/api/objects', { action: 'make', ...(input.prompt ? { prompt: input.prompt } : {}), ...photo, ...(input.tile ? { tile: input.tile } : {}) });
+}
+
+// The photo that came with an input (the receipt's offer).
+export const objectFromDump = (dumpId: string) => post<{ job_id: string; cost: number }>('/api/objects', { action: 'from_dump', dump_id: dumpId });
+
+// A possessions entry in Memory: made now, or the one made before comes back out.
+export const objectFromMemory = (memoryId: string) =>
+  post<{ job_id?: string; cost?: number; room_object_id?: string }>('/api/objects', { action: 'from_memory', memory_id: memoryId });
 
 // walking and animations (brief 03d)
 

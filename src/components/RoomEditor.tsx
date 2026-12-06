@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import cubeRules from '../../config/cubes.json';
 import { edgeId, type Edge, type Room, type SurfaceTarget, type WallOp } from '../../shared/room';
-import { PRESETS } from '../lib/data';
+import { isLive, ITEM_PRICE, PRESETS, type InputPhoto } from '../lib/data';
+import type { Tile } from '../../shared/walk';
 import { ROOM_RULES } from '../scene/camera';
 import { CloseX } from './Sheet';
 
@@ -12,6 +13,7 @@ const PROMPT_MAX = 160;
 export type Selection = Edge | 'floor' | null;
 
 export type SurfaceChoice = { preset: string } | { prompt: string } | { photo: File };
+export type ObjectChoice = { prompt: string } | { photo: InputPhoto };
 
 interface Props {
   room: Room;
@@ -24,6 +26,8 @@ interface Props {
   onWalls: (ops: WallOp[]) => void;
   onSurface: (target: SurfaceTarget, choice: SurfaceChoice) => Promise<boolean>;
   onDone: () => void;
+  floorTile?: Tile | null; // the floor tile tapped (03f)
+  onAddObject?: (choice: ObjectChoice) => Promise<boolean>;
 }
 
 const sameEdge = (a: Edge, b: Edge) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
@@ -35,15 +39,16 @@ function heightLabel(h: number | 'backdrop') {
 }
 
 // The thin bar at the bottom in edit mode: what is selected and what you can do with it.
-export function RoomEditor({ room, selection, grid, wallet, busy, note, onGrid, onWalls, onSurface, onDone }: Props) {
+export function RoomEditor({ room, selection, grid, wallet, busy, note, onGrid, onWalls, onSurface, onDone, floorTile, onAddObject }: Props) {
   const [sheet, setSheet] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [allWalls, setAllWalls] = useState(false);
 
   const edge = selection && selection !== 'floor' ? selection : null;
   const wall = edge ? room.walls.find((w) => sameEdge(w.edge, edge)) : undefined;
 
   let label = 'tap a line, a wall or the floor';
-  if (selection === 'floor') label = 'floor';
+  if (selection === 'floor') label = floorTile ? `floor · tile ${floorTile[0]}, ${floorTile[1]}` : 'floor';
   else if (wall) label = `wall, ${heightLabel(wall.height)}`;
   else if (edge) label = 'grid line';
 
@@ -63,6 +68,15 @@ export function RoomEditor({ room, selection, grid, wallet, busy, note, onGrid, 
           onClose={() => setSheet(false)}
           onPick={async (choice) => {
             if (await onSurface(target, choice)) setSheet(false);
+          }}
+        />
+      )}
+      {adding && selection === 'floor' && floorTile && onAddObject && (
+        <ObjectSheet
+          wallet={wallet}
+          onClose={() => setAdding(false)}
+          onMake={async (choice) => {
+            if (await onAddObject(choice)) setAdding(false);
           }}
         />
       )}
@@ -100,14 +114,91 @@ export function RoomEditor({ room, selection, grid, wallet, busy, note, onGrid, 
               </>
             )}
             {canTexture && (
-              <button className={`link ${sheet ? 'on' : ''}`} onClick={() => setSheet((s) => !s)}>
+              <button className={`link ${sheet ? 'on' : ''}`} onClick={() => (setSheet((s) => !s), setAdding(false))}>
                 [ texture ]
+              </button>
+            )}
+            {selection === 'floor' && floorTile && onAddObject && (
+              <button className={`link ${adding ? 'on' : ''}`} onClick={() => (setAdding((a) => !a), setSheet(false))}>
+                [ + add object ]
               </button>
             )}
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+// Something new on the tapped tile: a few words (imagined, slightly ghosted) or a photo of a
+// thing you have (real, with a sticker edge; verified when taken now). The price is on the button.
+function ObjectSheet({ wallet, onClose, onMake }: { wallet: number; onClose: () => void; onMake: (choice: ObjectChoice) => Promise<void> }) {
+  const [text, setText] = useState('');
+  const [photo, setPhoto] = useState<InputPhoto | null>(null);
+  const [sending, setSending] = useState(false);
+  const short = ITEM_PRICE > wallet;
+  const ready = !sending && !short && (!!photo || !!text.trim());
+
+  async function make() {
+    if (!ready) return;
+    setSending(true);
+    try {
+      await onMake(photo ? { photo } : { prompt: text.trim() });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const choose = (list: FileList | null, camera: boolean) => {
+    const file = list?.[0];
+    if (file) setPhoto({ file, live: isLive(file, camera) });
+  };
+
+  return (
+    <section className="texsheet objsheet">
+      <div className="panel-head">
+        <span>add an object here</span>
+        <CloseX onClose={onClose} />
+      </div>
+      <div className="row">
+        <input
+          placeholder="what is it: a leather suitcase, a floor lamp..."
+          value={text}
+          maxLength={PROMPT_MAX}
+          onChange={(e) => setText(e.target.value)}
+          aria-label="describe the object"
+          disabled={sending || !!photo}
+        />
+      </div>
+      <div className="row">
+        <label className={`btn ${sending ? 'off' : ''}`}>
+          [ take a photo now ]
+          <input type="file" accept="image/*" capture="environment" hidden disabled={sending} onChange={(e) => (choose(e.target.files, true), (e.target.value = ''))} />
+        </label>
+        <label className={`btn ${sending ? 'off' : ''}`}>
+          [ from library ]
+          <input type="file" accept="image/*" hidden disabled={sending} onChange={(e) => (choose(e.target.files, false), (e.target.value = ''))} />
+        </label>
+      </div>
+      <p className="empty">
+        {photo ? (
+          <>
+            {photo.live ? 'taken now: it goes in real and verified. ' : 'from your library: it goes in real. '}
+            <button className="link" onClick={() => setPhoto(null)}>
+              [ drop photo ]
+            </button>
+          </>
+        ) : (
+          'words make it imagined. a photo of something you have makes it real.'
+        )}
+      </p>
+      {short && <p className="error">not enough cubes. you have {wallet} 🧊</p>}
+      <div className="row">
+        <button className="btn send" disabled={!ready} onClick={() => void make()}>
+          {sending ? '[ ... ]' : `[ make it · ${ITEM_PRICE} 🧊 ]`}
+        </button>
+      </div>
+    </section>
   );
 }
 
