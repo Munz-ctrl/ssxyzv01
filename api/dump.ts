@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { buildReceipt, dayStart, localDay, type ReceiptInput } from '../shared/receipt.js';
 import { accountDump, GPS_REASON } from './_lib/accountant.js';
@@ -9,6 +10,10 @@ import { applyMemory, loadMemory, planMemory, runMemoryAgent } from './_lib/memo
 import { applyMissions, ensureDailies, loadOpenMissions, planMissions, runMissionsAgent } from './_lib/missions.js';
 import { loadDailies, loadRules, preCheck, similarity, type RecentDump } from './_lib/rules.js';
 import { sortDump, sorterModel, type RouteAgent, type Sorted } from './_lib/sorter.js';
+import { signedUrl, uploadSlot } from './_lib/jobs.js';
+import { dropRewardBoxes, itemPrice } from './_lib/tools/makeObject.js';
+
+const DUMP_PHOTO = /^[0-9a-f-]{36}\/dump-photos\/[0-9a-f-]{36}\.jpg$/i;
 
 // POST /api/dump (agent v2, brief 03b):
 // pre-check -> sorter (signals, route, place, event, response) -> the named agents in parallel
@@ -24,6 +29,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!userId) return;
 
     const body = (req.body ?? {}) as Record<string, unknown>;
+    // 03f: a photo goes up first, into a one-time slot, then comes with the text
+    if (body.action === 'photo') return res.status(200).json(await uploadSlot(`${userId}/dump-photos/${randomUUID()}.jpg`));
+    const photoPath = typeof body.photo_path === 'string' && DUMP_PHOTO.test(body.photo_path) && body.photo_path.startsWith(`${userId}/`) ? body.photo_path : null;
+    const livePhoto = !!photoPath && body.live_photo === true;
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     const inputType = body.input_type === 'voice' ? 'voice' : 'text';
     if (!text) return res.status(400).json({ error: 'empty dump' });
@@ -50,17 +59,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const dump = must(
       await db
         .from('ssx_dumps')
-        .insert({ user_id: userId, raw_text: text, input_type: inputType, client_meta: { tz_offset_min: tz, ...(gps ? { gps } : {}) } })
+        .insert({
+          user_id: userId,
+          raw_text: text,
+          input_type: inputType,
+          media_path: photoPath,
+          client_meta: { tz_offset_min: tz, ...(gps ? { gps } : {}), ...(photoPath ? { live_photo: livePhoto } : {}) },
+        })
         .select('id')
         .single(),
       'insert dump',
     ) as { id: string };
 
+    let offer: { kind: 'object'; dump_id: string; cost: number } | null = null;
     const reply = async (receipt: ReceiptInput | ReturnType<typeof buildReceipt>, awarded: number) => {
       const lines = Array.isArray(receipt) ? receipt : buildReceipt(receipt);
       return res.status(200).json({
         dump_id: dump.id,
         receipt: lines,
+        ...(offer ? { offer } : {}),
         cubes_awarded: awarded,
         wallet: await walletTotal(userId),
         ...(await levelFields(userId, awarded, lines)),
@@ -101,6 +118,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         recent: recent.map((d) => ({ text: clean(d.raw_text, 600), at: d.created_at })),
         memory,
         openMissions: openRows.map((m) => ({ title: m.title, kind: m.kind })),
+        photoUrl: photoPath ? await signedUrl(photoPath) : null,
       });
     } catch (err) {
       console.error('[dump] sorter failed, base reward only:', err instanceof Error ? err.message : 'unknown');
@@ -150,6 +168,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     let missionAward = 0;
+    let boxes = 0; // 03f: reward boxes from finished main quests
     if (misOut.status === 'rejected') {
       fail('missions agent', misOut.reason);
       results.missions = 'failed';
@@ -167,6 +186,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             receipt.capReached ||= r.capped;
           }
         }
+        boxes = await dropRewardBoxes(userId, done).catch((err) => (fail('reward boxes', err), 0));
         receipt.missionsCreated = plan.receipt.created;
         receipt.missionsUpdated = plan.receipt.updated.filter((u) => !done.some((d) => d.title === u.title));
         receipt.missionsDone = done;
@@ -248,6 +268,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // mission lines exactly as the receipt had them.
     const response = real ? plainLine(sorted?.response) : null;
     const lines = buildReceipt(receipt);
+    if (boxes) lines.push({ kind: 'note', text: boxes > 1 ? `${boxes} boxes dropped in your room` : 'a box dropped in your room' });
+    // 03f: a photo of something the player owns: the overlay offers to add it to their space
+    if (photoPath && route.has('visual')) offer = { kind: 'object', dump_id: dump.id, cost: itemPrice() };
     if (results.missions && typeof results.missions === 'object') {
       (results.missions as Record<string, unknown>).lines = lines.filter((l) => l.kind === 'mission').map((l) => l.text);
     }

@@ -45,6 +45,7 @@ export interface SorterContext {
   recent: { text: string; at: string }[];
   memory: { block: string; title: string; body: string }[];
   openMissions: { title: string; kind: string }[];
+  photoUrl?: string | null; // 03f: a photo came with the input
 }
 
 export const sorterModel = () => modelFor('sorter');
@@ -60,8 +61,9 @@ export async function sortDump(text: string, context: SorterContext): Promise<So
         open_missions: context.openMissions,
         recent_inputs: context.recent,
       })}\n</context>\n\n` +
-      `The new input follows. ${playerInput('dump', text)}\n\nReturn JSON only.`,
+      `${context.photoUrl ? 'A photo came with this input (attached). ' : ''}The new input follows. ${playerInput('dump', text)}\n\nReturn JSON only.`,
     8000,
+    context.photoUrl ? [context.photoUrl] : [],
   );
   if (!out.parts.length) throw new Error('sorter returned no parts');
   return out;

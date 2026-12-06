@@ -20,7 +20,7 @@ export interface CubeRules {
   proof_bonus: { gps_location: number; live_photo_item: number };
 }
 
-export type AgentName = 'sorter' | 'memory' | 'missions' | 'locator';
+export type AgentName = 'sorter' | 'memory' | 'missions' | 'locator' | 'object';
 export const TIERS = ['tiny', 'small', 'medium', 'large', 'epic'] as const;
 export type Tier = (typeof TIERS)[number];
 

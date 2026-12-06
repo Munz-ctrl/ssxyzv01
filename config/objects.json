@@ -1,0 +1,44 @@
+{
+  "note": "Objects (brief 03f). Models are swappable here, like config/avatar.json. Code reads this file.",
+  "generate": {
+    "model": "google/nano-banana-pro",
+    "version": null,
+    "prompt": "{subject}. The object alone, whole and centred, drawn from a fixed isometric game camera: looking down at about 33 degrees, turned 45 degrees, very long lens so there is almost no perspective. Plain flat light gray background, soft even light, a faint soft shadow under it. Photorealistic, true to its real proportions. Nothing else in the image: no people, no hands, no floor pattern, no props, no text.",
+    "photo_subject": "The object in the photo, exactly as it is (same colors, materials, details)",
+    "input": {
+      "aspect_ratio": "1:1",
+      "resolution": "1K",
+      "output_format": "png"
+    }
+  },
+  "cutout": {
+    "model": "recraft-ai/recraft-remove-background",
+    "version": null,
+    "image_field": "image",
+    "input": {}
+  },
+  "trim_alpha_threshold": 24,
+  "name_max_chars": 60,
+  "prompt_max_chars": 200,
+  "size_limits_m": {
+    "note": "The object agent's sizes are clamped to this range on every side.",
+    "min": 0.05,
+    "max": 3
+  },
+  "reuse": {
+    "note": "A new request (typed or a reward, never a player's own photo) reuses a shared library object whose name matches this closely (token overlap of the normalized names, 0 to 1).",
+    "similarity": 0.8
+  },
+  "stale_seconds": 120,
+  "render": {
+    "note": "Real objects (from a photo of something the player has) get a thin white sticker edge. Imagined ones (typed or rewarded) are slightly ghosted.",
+    "sticker_px": 2.5,
+    "imagined_opacity": 0.82,
+    "imagined_saturation": 0.6,
+    "float_m": 0.12
+  },
+  "box": {
+    "note": "Reward boxes (a finished main quest). The box is the loading state: it opens once the object exists.",
+    "size_m": 0.5
+  }
+}

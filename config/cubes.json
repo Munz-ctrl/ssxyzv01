@@ -50,7 +50,8 @@
     "space_edit_library": 0,
     "new_space_live_photo": 100,
     "new_space_upload": 1000,
-    "walk_animation": 2000
+    "walk_animation": 2000,
+    "item": 20
   },
   "agent": {
     "model": "claude-haiku-5-5",
@@ -74,6 +75,7 @@
       1800
     ]
   },
+  "item_cost_note": "costs.item (03f): an object from a photo, a floor tile or memory. Placeholder until the economy session. Reward boxes are free.",
   "daily_cap_note": "Invisible anti-farming and cost guard. Never shown as the bottom bar.",
   "mission_tiers": {
     "note": "The missions agent picks a tier; code pays from here. Placeholders.",

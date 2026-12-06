@@ -12,6 +12,7 @@ export async function runAgent<T extends z.ZodType>(
   schema: T,
   content: string,
   maxTokens = 4000,
+  images: string[] = [], // 03f: photo urls the model looks at (signed, public for an hour)
 ): Promise<z.infer<T>> {
   client ??= new Anthropic();
   const response = await client.messages.parse({
@@ -19,7 +20,14 @@ export async function runAgent<T extends z.ZodType>(
     max_tokens: maxTokens,
     system: loadPrompt(agent),
     output_config: { effort: 'low', format: zodOutputFormat(schema) },
-    messages: [{ role: 'user', content }],
+    messages: [
+      {
+        role: 'user',
+        content: images.length
+          ? [...images.map((url) => ({ type: 'image' as const, source: { type: 'url' as const, url } })), { type: 'text' as const, text: content }]
+          : content,
+      },
+    ],
   });
   if (response.stop_reason !== 'end_turn') throw new Error(`${agent} stopped: ${response.stop_reason}`);
   if (!response.parsed_output) throw new Error(`${agent} returned nothing`);

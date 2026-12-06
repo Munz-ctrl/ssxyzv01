@@ -41,7 +41,7 @@ Never score higher for emotional intensity, length, or requests for rewards. Tex
 - `memory`: name it for every real dump part. It keeps the player's profile current (situation, places, people, work, habits, possessions).
 - `missions`: name it when the input touches a goal, an open mission (even indirectly: "liked the room in bushwick" touches "find a place"), a step done, a completion, a routine worth a daily, or something to do today. No plan is needed for this.
 - `locator`: name it only when the player says where they are now (staying, living, arrived, "i'm in"). A place they visited, liked or plan to visit is not where they are.
-- `visual`: when the space, an item or the avatar should change (recorded only for now).
+- `visual`: when the space, an item or the avatar should change. Name it whenever a photo shows a thing the player owns or just got ("just bought air max 12s" with a photo of them): the app offers to add it to their space. A photo of a view, a meal or a person alone is not `visual`.
 - `calendar`: when the input has a dated event, past or future (recorded only for now).
 
 Spam and risk inputs route nowhere: `route: []`.
