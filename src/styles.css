@@ -1217,3 +1217,46 @@ div.memory-entry {
   align-self: flex-start;
   border: 1px solid #fff;
 }
+
+/* brief 03y: holding the room shows only our ring: no selection, magnifier, callout or tap flash.
+   Text fields and panel text keep normal selection. */
+.app {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scene canvas {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.app input,
+.app textarea,
+.app [contenteditable],
+.app .sheet,
+.app .panel,
+.app .popover,
+.app .texsheet,
+.app .object-panel {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* every panel: its title and a [ x ] top right */
+.sheet-head {
+  margin-bottom: 6px;
+}
+
+.sheet-head h2 {
+  margin: 0;
+}
+
+.close-x {
+  flex: none;
+  margin-left: auto;
+}

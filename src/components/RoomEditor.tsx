@@ -3,6 +3,7 @@ import cubeRules from '../../config/cubes.json';
 import { edgeId, type Edge, type Room, type SurfaceTarget, type WallOp } from '../../shared/room';
 import { PRESETS } from '../lib/data';
 import { ROOM_RULES } from '../scene/camera';
+import { CloseX } from './Sheet';
 
 const HEIGHTS = Object.entries(ROOM_RULES.heights) as [string, number][];
 const SURFACE_COST = cubeRules.costs.surface;
@@ -72,9 +73,7 @@ export function RoomEditor({ room, selection, grid, wallet, busy, note, onGrid, 
             <button className="link" onClick={() => onGrid(!grid)}>
               [ grid {grid ? 'on' : 'off'} ]
             </button>
-            <button className="link" onClick={onDone}>
-              [ done ]
-            </button>
+            <CloseX onClose={onDone} label="leave edit mode" />
           </span>
         </div>
         {(edge || selection === 'floor') && (
@@ -163,9 +162,7 @@ function SurfaceSheet({
             'the floor'
           )}
         </span>
-        <button className="link" onClick={onClose}>
-          [ x ]
-        </button>
+        <CloseX onClose={onClose} />
       </div>
 
       <div className="presets">

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Sheet } from '../components/Sheet';
+import { edit as editSound } from '../lib/sfx';
 import { addMemory, blockName, removeMemory, updateMemory, type Game, type MemoryEntry } from '../lib/data';
 
 // Memory (brief 03c): what the memory agent keeps about the player, by block. Tap an entry to edit
@@ -9,13 +11,14 @@ export const BLOCK_ORDER = ['about', 'current_situation', 'places', 'people', 'w
 interface Props {
   game: Game;
   onChanged: () => Promise<void> | void;
+  onClose: () => void;
 }
 
 type Draft = { id: string | null; block: string; title: string; body: string };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toLowerCase();
 
-export function Memory({ game, onChanged }: Props) {
+export function Memory({ game, onChanged, onClose }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -34,6 +37,7 @@ export function Memory({ game, onChanged }: Props) {
       if (draft.id) await updateMemory(draft.id, title, draft.body);
       else await addMemory(draft.block, title, draft.body);
       await onChanged();
+      editSound();
       setDraft(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'something broke. try again.');
@@ -49,6 +53,7 @@ export function Memory({ game, onChanged }: Props) {
     try {
       await removeMemory(id);
       await onChanged();
+      editSound();
       setDraft(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'something broke. try again.');
@@ -68,14 +73,14 @@ export function Memory({ game, onChanged }: Props) {
       <input value={d.title} onChange={(e) => setDraft({ ...d, title: e.target.value })} placeholder="title" maxLength={80} autoFocus aria-label="title" />
       <textarea value={d.body} onChange={(e) => setDraft({ ...d, body: e.target.value })} placeholder="details" maxLength={400} rows={3} aria-label="details" />
       <div className="memory-actions">
-        <button className="btn" disabled={busy}>
+        <button className="btn" data-sfx="none" disabled={busy}>
           {busy ? '[ ... ]' : '[ save ]'}
         </button>
         <button type="button" className="btn" onClick={() => setDraft(null)}>
           [ cancel ]
         </button>
         {d.id && (
-          <button type="button" className="link" disabled={busy} onClick={() => void remove(d.id!)}>
+          <button type="button" className="link" data-sfx="none" disabled={busy} onClick={() => void remove(d.id!)}>
             remove
           </button>
         )}
@@ -100,8 +105,7 @@ export function Memory({ game, onChanged }: Props) {
     );
 
   return (
-    <div className="sheet memory">
-      <h2>memory</h2>
+    <Sheet title="memory" className="memory" onClose={onClose}>
       <p className="empty">what sunsex knows about you. edit anything.</p>
       {error && <p className="error">{error}</p>}
       {!game.memory.length && !draft && <p className="empty">nothing yet. it fills in as you talk.</p>}
@@ -135,6 +139,6 @@ export function Memory({ game, onChanged }: Props) {
           </select>
         </div>
       )}
-    </div>
+    </Sheet>
   );
 }

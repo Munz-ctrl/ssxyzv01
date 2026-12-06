@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { heightLabel } from '../../shared/height';
 import { gpsOn, setGps, type ActiveAvatar, type WalkRequest } from '../lib/data';
 import { setSoundOn, soundOn } from '../lib/sfx';
+import { CloseX } from './Sheet';
 
 // The two square buttons under the corner text: `?` help and the gear for settings. Both are
 // placeholders for now. Settings also keeps what used to live in the vault: the avatar row
@@ -118,9 +119,7 @@ export function CornerMenu({ open, onOpen, avatar, avatarWorking, onMakeAvatar, 
         <div className="popover">
           <div className="pop-head">
             <span>help</span>
-            <button className="link" onClick={() => onOpen(null)}>
-              [ x ]
-            </button>
+            <CloseX onClose={() => onOpen(null)} />
           </div>
           <p className="empty">coming soon</p>
         </div>
@@ -130,9 +129,7 @@ export function CornerMenu({ open, onOpen, avatar, avatarWorking, onMakeAvatar, 
         <div className="popover">
           <div className="pop-head">
             <span>settings</span>
-            <button className="link" onClick={() => onOpen(null)}>
-              [ x ]
-            </button>
+            <CloseX onClose={() => onOpen(null)} />
           </div>
           <p className="empty">coming soon</p>
           <div className="pop-row">

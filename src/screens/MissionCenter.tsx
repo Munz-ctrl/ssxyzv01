@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { Sheet } from '../components/Sheet';
 import { completeMission, editMission, missionReward, type ApiResult, type Game, type Mission, type MissionEdit } from '../lib/data';
 
 // Mission Center (brief 03c): main questlines with their subs and notes, today, daily warm-ups,
@@ -11,6 +12,7 @@ interface Props {
   game: Game;
   onDone: (result: ApiResult) => void;
   onChanged: () => Promise<void> | void;
+  onClose: () => void;
 }
 
 const SUBS_SHOWN = 3;
@@ -18,7 +20,7 @@ const NOTES_SHOWN = 3;
 const LONG_PRESS_MS = 550;
 const byOrder = (a: Mission, b: Mission) => a.sort - b.sort || a.created_at.localeCompare(b.created_at);
 
-export function MissionCenter({ game, onDone, onChanged }: Props) {
+export function MissionCenter({ game, onDone, onChanged, onClose }: Props) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<Section | null>(null);
@@ -81,6 +83,7 @@ export function MissionCenter({ game, onDone, onChanged }: Props) {
     return (
       <button
         className={`box ${on ? 'on' : ''}`}
+        data-sfx="check"
         onClick={() => void check(m)}
         disabled={on || !!busy}
         aria-label={on ? `${m.title}, done` : `check ${m.title}`}
@@ -218,8 +221,7 @@ export function MissionCenter({ game, onDone, onChanged }: Props) {
   const empty = <p className="empty">nothing yet. say what you're working on.</p>;
 
   return (
-    <div className="sheet missions">
-      <h2>mission center</h2>
+    <Sheet title="mission center" className="missions" onClose={onClose}>
       {error && <p className="error">{error}</p>}
 
       <section>
@@ -272,6 +274,6 @@ export function MissionCenter({ game, onDone, onChanged }: Props) {
             ))}
         </section>
       )}
-    </div>
+    </Sheet>
   );
 }

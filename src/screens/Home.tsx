@@ -144,7 +144,7 @@ export function Home({ open, onClose, onSent }: Props) {
   return (
     <section className="panel open">
       <div className="panel-head">
-        <button className="link close" onClick={onClose} aria-label="close">
+        <button className="link close" data-sfx="close" onClick={onClose} aria-label="close">
           [ x ]
         </button>
       </div>

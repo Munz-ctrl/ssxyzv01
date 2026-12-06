@@ -9,6 +9,7 @@ import { CornerMenu, type Corner } from './components/CornerMenu';
 import { Nav, type Window } from './components/Nav';
 import { RewardOverlay, rewardFrom, type Reward } from './components/RewardOverlay';
 import { RoomEditor, type Selection, type SurfaceChoice } from './components/RoomEditor';
+import { CloseX, Sheet } from './components/Sheet';
 import {
   animationNews,
   avatarStatus,
@@ -28,6 +29,7 @@ import {
 } from './lib/data';
 import { installTapSound, levelUp } from './lib/sfx';
 import { supabase } from './lib/supabase';
+import { installNoCallout } from './lib/swipe';
 import { Admin } from './screens/Admin';
 import { Auth } from './screens/Auth';
 import { History } from './screens/History';
@@ -103,6 +105,7 @@ export function App() {
   const queue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => installTapSound(), []);
+  useEffect(() => installNoCallout(), []);
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
@@ -472,6 +475,8 @@ export function App() {
         onHoldEdit: game && room ? enterEdit : undefined,
         sheets: game?.sheets,
         onOpen: setOpened,
+        opened: opened && !editing && !slot ? opened : null,
+        onCloseObject: () => setOpened(null),
       }}
       hud={[`user · ${name}`, game?.location ? `location · ${game.location}` : '']}
       hudAction={
@@ -513,23 +518,17 @@ export function App() {
             onDone={leaveEdit}
           />
         )}
-        {game && slot === 'missions' && <MissionCenter game={game} onDone={showReward} onChanged={refresh} />}
-        {game && slot === 'memory' && <Memory game={game} onChanged={refresh} />}
-        {game && slot === 'history' && <History game={game} />}
+        {game && slot === 'missions' && <MissionCenter game={game} onDone={showReward} onChanged={refresh} onClose={() => setPanel(null)} />}
+        {game && slot === 'memory' && <Memory game={game} onChanged={refresh} onClose={() => setPanel(null)} />}
+        {game && slot === 'history' && <History game={game} onClose={() => setPanel(null)} />}
         {avatarSheet && (
-          <div className="sheet">
-            <div className="card-head">
-              <h2>avatar</h2>
-              <button className="link" onClick={() => setPanel('default')}>
-                [ x ]
-              </button>
-            </div>
+          <Sheet title="avatar" onClose={() => setPanel('default')}>
             {making && !avatarJob ? (
               <AvatarMaker free={game.avatarCount === 0} wallet={game.wallet} onStarted={avatarStarted} onCancel={() => setPanel('default')} />
             ) : (
               <p className="empty">{avatarJob ? 'making yours...' : 'done.'}</p>
             )}
-          </div>
+          </Sheet>
         )}
         {!editing && !slot && !inputOpen && (unreviewed || avatarNote) && (
           <div className="review">
@@ -557,9 +556,7 @@ export function App() {
           <div className="object-panel">
             <div className="card-head">
               <span>{opened}</span>
-              <button className="link" onClick={() => setOpened(null)}>
-                [ x ]
-              </button>
+              <CloseX onClose={() => setOpened(null)} />
             </div>
             <p className="empty">coming soon</p>
           </div>

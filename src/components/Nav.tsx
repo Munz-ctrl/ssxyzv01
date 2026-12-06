@@ -37,6 +37,7 @@ export function Nav({ open, onToggle }: Props) {
       <button
         key={w.id}
         className={`link ${open === w.id ? 'on' : ''}`}
+        data-sfx="nav"
         onClick={() => {
           onToggle(w.id);
           after?.();
@@ -49,7 +50,7 @@ export function Nav({ open, onToggle }: Props) {
   return (
     <nav className="tabs" ref={root}>
       <div className="nav-links">{links()}</div>
-      <button className={`icon nav-menu ${menu ? 'on' : ''}`} onClick={() => setMenu((m) => !m)} aria-label="menu" aria-expanded={menu}>
+      <button className={`icon nav-menu ${menu ? 'on' : ''}`} data-sfx="nav" onClick={() => setMenu((m) => !m)} aria-label="menu" aria-expanded={menu}>
         <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
           <path d="M1 2.5h10M1 6h10M1 9.5h10" stroke="currentColor" strokeWidth="1.4" />
         </svg>

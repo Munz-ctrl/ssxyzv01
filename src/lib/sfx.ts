@@ -26,18 +26,21 @@ export function setSoundOn(next: boolean) {
   }
 }
 
-// The context is created on the first tap, because iOS needs a user gesture.
-function unlock() {
+// The context is created on the first touch anywhere (the room canvas too, brief 03y), because
+// iOS needs a user gesture; a context the system suspended (app switch, call) resumes on the next one.
+export function unlock() {
   try {
     ctx ??= new AudioContext();
-    if (ctx.state === 'suspended') void ctx.resume();
+    if (ctx.state !== 'running') void ctx.resume();
   } catch {
     ctx = null;
   }
 }
 
 function audio(): AudioContext | null {
-  return soundOn() && ctx && ctx.state !== 'closed' ? ctx : null;
+  if (!soundOn() || !ctx || ctx.state === 'closed') return null;
+  if (ctx.state !== 'running') void ctx.resume().catch(() => {});
+  return ctx;
 }
 
 function tone(c: AudioContext, o: { from: number; to?: number; at?: number; seconds: number; volume: number; type: OscillatorType }) {
@@ -141,14 +144,114 @@ export function thud() {
   if (c) tone(c, { from: 95, to: 45, seconds: 0.3, volume: 0.4, type: 'sine' });
 }
 
-// Ticks on every button press, anywhere in the app. Returns the cleanup.
+// --- brief 03y: one short, quiet sound for everything clickable ---
+
+// Nav items: a soft two step blip.
+export function nav() {
+  const c = audio();
+  if (!c) return;
+  tone(c, { from: 880, seconds: 0.05, volume: 0.05, type: 'sine' });
+  tone(c, { from: 1320, at: 0.045, seconds: 0.06, volume: 0.04, type: 'sine' });
+}
+
+// A panel's [ x ]: a short falling tick.
+export function close() {
+  const c = audio();
+  if (c) tone(c, { from: 1100, to: 520, seconds: 0.06, volume: 0.05, type: 'triangle' });
+}
+
+// A mission check box: a click and a bright rising pair.
+export function check() {
+  const c = audio();
+  if (!c) return;
+  tone(c, { from: 2200, to: 1200, seconds: 0.02, volume: 0.06, type: 'square' });
+  tone(c, { from: 784, at: 0.02, seconds: 0.09, volume: 0.08, type: 'sine' });
+  tone(c, { from: 1175, at: 0.08, seconds: 0.16, volume: 0.08, type: 'sine' });
+}
+
+// A memory entry saved or removed: a soft low-high pop.
+export function edit() {
+  const c = audio();
+  if (!c) return;
+  tone(c, { from: 600, to: 900, seconds: 0.07, volume: 0.06, type: 'sine' });
+}
+
+// An object floats up when its panel opens, and settles back down when it closes.
+export function lift() {
+  const c = audio();
+  if (c) tone(c, { from: 420, to: 840, seconds: 0.18, volume: 0.05, type: 'sine' });
+}
+
+export function drop() {
+  const c = audio();
+  if (c) tone(c, { from: 700, to: 300, seconds: 0.16, volume: 0.05, type: 'sine' });
+}
+
+// The avatar sets off, and arrives.
+export function walkStart() {
+  const c = audio();
+  if (c) tone(c, { from: 300, to: 520, seconds: 0.07, volume: 0.05, type: 'triangle' });
+}
+
+export function arrive() {
+  const c = audio();
+  if (!c) return;
+  tone(c, { from: 520, to: 260, seconds: 0.09, volume: 0.05, type: 'triangle' });
+}
+
+// The hold-to-edit ring starts filling: a quiet low hum that rises over the hold. Returns a stop
+// for when the finger moves or lifts early.
+export function holdStart(seconds: number): () => void {
+  const c = audio();
+  if (!c) return () => {};
+  const t = c.currentTime;
+  const osc = c.createOscillator();
+  const gain = c.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(180, t);
+  osc.frequency.exponentialRampToValueAtTime(360, t + seconds);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(0.025, t + 0.15);
+  osc.connect(gain).connect(c.destination);
+  osc.start(t);
+  osc.stop(t + seconds + 0.05);
+  return () => {
+    const now = c.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+    osc.stop(now + 0.06);
+  };
+}
+
+// ...and edit mode opens.
+export function holdDone() {
+  const c = audio();
+  if (!c) return;
+  tone(c, { from: 660, seconds: 0.08, volume: 0.07, type: 'triangle' });
+  tone(c, { from: 990, at: 0.06, seconds: 0.12, volume: 0.07, type: 'triangle' });
+}
+
+// A button names its sound with data-sfx; 'none' when its handler plays one itself.
+const NAMED: Record<string, () => void> = { tap, nav, close, check, edit, none: () => {} };
+
+// Every button press anywhere in the app plays its sound (a tick unless it names another), and
+// the first touch anywhere wakes the audio. Returns the cleanup.
 export function installTapSound(): () => void {
+  const wake = () => unlock();
   const onClick = (e: MouseEvent) => {
-    const button = e.target instanceof Element ? e.target.closest('button') : null;
+    const button = e.target instanceof Element ? e.target.closest('button, label.btn, select') : null;
     if (!button) return;
     unlock();
-    if (!button.disabled) tap();
+    if ((button as HTMLButtonElement).disabled) return;
+    (NAMED[(button as HTMLElement).dataset.sfx ?? 'tap'] ?? tap)();
   };
-  document.addEventListener('click', onClick);
-  return () => document.removeEventListener('click', onClick);
+  document.addEventListener('pointerdown', wake, true);
+  document.addEventListener('touchend', wake, true);
+  document.addEventListener('click', onClick, true);
+  return () => {
+    document.removeEventListener('pointerdown', wake, true);
+    document.removeEventListener('touchend', wake, true);
+    document.removeEventListener('click', onClick, true);
+  };
 }
