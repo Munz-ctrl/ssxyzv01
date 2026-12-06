@@ -64,5 +64,5 @@ Heavy inputs get a careful, human response. Any sign of self-harm risk: drop the
 
 ## Later
 - **Responder object**: the player sets a placed pet or crystal ball as the voice; it shows the response as in-game text bubbles.
-- **Mother agent** tunes prompt-box nudges per player.
+- **Nudge agent** (Munzir, Dec 5): keeps the rotating questions in the empty input box personal. A healthy mix of: questions that fill memory gaps, questions that move an open mission toward done, questions that earn more cubes, plus global prompts, tool tips ("try a live photo of something you got") and suggested uses. Refreshes after each input or daily; replaces the static `config/nudges.json` list.
 - **Agent does a mission step for cubes** (e.g. "write the Claude prompt").
