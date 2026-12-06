@@ -13,7 +13,7 @@
     "speed_m_per_s": 1.4
   },
   "glitch": {
-    "note": "Tap to move without a walk sheet: flicker out with RGB split and scanline jitter, reappear on the target, settle. Out + in stays under 300 ms.",
+    "note": "Tap to move without a walk sheet (03y): the avatar travels the path at walk speed with the RGB split and scanline jitter running the whole way (ramped in over out_ms), then settles over settle_ms. in_ms is unused since 03y.",
     "out_ms": 140,
     "in_ms": 140,
     "settle_ms": 160,

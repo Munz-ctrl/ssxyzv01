@@ -1,16 +1,18 @@
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
-import { BackSide, BoxGeometry, CanvasTexture, EdgesGeometry, type Group, type Mesh, ShaderMaterial, SRGBColorSpace, type Texture, TextureLoader } from 'three';
+import { BackSide, type CanvasTexture, type Group, LinearFilter, type Mesh, MeshBasicMaterial, ShaderMaterial, SRGBColorSpace, type Texture, TextureLoader } from 'three';
 import anim from '../../config/animation.json';
 import { frameAt, framePlane, frameUv, type Fit } from '../../shared/sheet';
 import { along, besideTile, destination, facing4, facing8, findPath, pathLength, type Facing4, type Facing8, type Grid, type Tile } from '../../shared/walk';
-import { glitch as glitchSound } from '../lib/sfx';
+import { arrive as arriveSound, drop as dropSound, glitch as glitchSound, lift as liftSound, walkStart } from '../lib/sfx';
 import { AVATAR, avatarPlane, project, tileCenter, YAW } from './camera';
 
 // The player in the room (brief 03d): where it stands, how it gets somewhere, and how it looks
-// while it does. Without a walk sheet a move is a glitch (flicker out, reappear); with one the
-// avatar walks the path at walk speed. Idle and walk sheets play when they exist; otherwise the
+// while it does. Without a walk sheet a move glitches along the path; with one the avatar walks it.
+// Both go at walk speed. Idle and walk sheets play when they exist; otherwise the
 // still PNG. Same feet anchor and 3D shadow either way.
+// 03y: the glitch move travels the path too (no teleport), and a focused avatar gets an outline
+// that follows its cutout.
 
 export interface Sheet {
   url: string;
@@ -31,7 +33,6 @@ const SPEC = {
   pxPerM: AVATAR.person_height_px / AVATAR.person_height_m,
 };
 const G = anim.glitch;
-const GLITCH_MS = G.out_ms + G.in_ms + G.settle_ms;
 
 // Screen direction (x right, y down) of a step on the floor.
 export function screenStep(dx: number, dz: number): [number, number] {
@@ -51,7 +52,12 @@ export class Walker {
   facing8: Facing8 = 'down';
   facing4: Facing4 = 'down';
   walkT = 0; // seconds into the walk loop
-  glitch: { t0: number; from: [number, number]; to: [number, number]; toTile: Tile; jumped: boolean } | null = null;
+  // No walk sheet: the move still travels the path at walk speed, glitching the whole way (03y),
+  // then settles on arrival.
+  glitchy = false;
+  glitchT0 = 0;
+  settle: number | null = null; // when the glitch move arrived
+  selected = false; // the avatar is focused: outline on (03y)
   arrive: (() => void) | null = null; // runs once when the move ends (open the object walked to)
   onTile: (t: Tile) => void = () => {};
 
@@ -101,14 +107,13 @@ export class Walker {
       this.finish();
       return;
     }
-    if (!canWalk) {
-      this.moving = false;
-      this.points = [];
-      this.glitch = { t0: performance.now(), from: [...this.pos], to: tileCenter(...goal), toTile: goal, jumped: false };
-      glitchSound();
-      return;
-    }
-    // points[k + 1] is the center of tiles[k]; the walk starts where the avatar is
+    const wasMoving = this.moving;
+    const now = performance.now();
+    if (!canWalk && !(wasMoving && this.glitchy)) this.glitchT0 = now;
+    if (!wasMoving) (canWalk ? walkStart : glitchSound)();
+    this.glitchy = !canWalk;
+    this.settle = null;
+    // points[k + 1] is the center of tiles[k]; the move starts where the avatar is
     this.points = [[...this.pos], ...route.map((t) => tileCenter(...t))];
     this.tiles = route;
     this.dist = 0;
@@ -116,7 +121,12 @@ export class Walker {
   }
 
   private finish() {
+    const moved = this.moving;
     this.moving = false;
+    if (moved) {
+      arriveSound();
+      if (this.glitchy) this.settle = performance.now();
+    }
     const done = this.arrive;
     this.arrive = null;
     done?.();
@@ -124,26 +134,8 @@ export class Walker {
 
   // Advances one frame. Returns true while something is still moving.
   step(dt: number, now: number): boolean {
-    if (this.glitch) {
-      const g = this.glitch;
-      const t = now - g.t0;
-      if (!g.jumped && t >= G.out_ms) {
-        g.jumped = true;
-        const [dx, dy] = screenStep(g.to[0] - g.from[0], g.to[1] - g.from[1]);
-        if (dx || dy) {
-          this.facing8 = facing8(dx, dy);
-          this.facing4 = facing4(dx, dy);
-        }
-        this.pos = [...g.to];
-        this.setTile(g.toTile);
-      }
-      if (t >= GLITCH_MS) {
-        this.glitch = null;
-        this.finish();
-      }
-      return true;
-    }
-    if (!this.moving) return false;
+    if (this.settle !== null && now - this.settle >= G.settle_ms) this.settle = null;
+    if (!this.moving) return this.settle !== null;
     this.dist += anim.walk.speed_m_per_s * dt;
     this.walkT += dt;
     const { at, seg, done } = along(this.points, this.dist);
@@ -174,26 +166,27 @@ export class Walker {
   }
 
   // 0 = clear, 1 = fully broken up; and how visible the avatar is, during a glitch move
+  // While a glitch move travels: the same RGB split, scanline jitter and flicker as before, ramped
+  // in over out_ms and held (with a little noise) all the way; on arrival it settles to clear.
   look(now: number): { glitch: number; opacity: number } {
-    const g = this.glitch;
-    if (!g) return { glitch: 0, opacity: 1 };
-    const t = now - g.t0;
-    const flicker = Math.random() < 0.35 ? 0.15 : 1;
-    if (t < G.out_ms) {
-      const p = t / G.out_ms;
-      return { glitch: p, opacity: (1 - p * p) * flicker };
+    if (this.moving && this.glitchy) {
+      const p = Math.min(1, (now - this.glitchT0) / G.out_ms);
+      const flicker = Math.random() < 0.3 ? 0.35 : 1;
+      return { glitch: p * (0.7 + Math.random() * 0.3), opacity: 1 - p + p * flicker };
     }
-    if (t < G.out_ms + G.in_ms) {
-      const p = (t - G.out_ms) / G.in_ms;
-      return { glitch: 1 - p * 0.6, opacity: p * flicker };
+    if (this.settle !== null) {
+      const p = Math.min(1, (now - this.settle) / G.settle_ms);
+      return { glitch: 0.4 * (1 - p), opacity: 1 };
     }
-    const p = Math.min(1, (t - G.out_ms - G.in_ms) / G.settle_ms);
-    return { glitch: 0.4 * (1 - p), opacity: 1 };
+    return { glitch: 0, opacity: 1 };
   }
 }
 
 // The avatar sprite: a texture window (a sheet cell or the whole PNG) with the glitch built in:
 // RGB split, scanline jitter and flicker. Discards near-clear pixels like alphaTest did.
+// 03y: no box around it. Samples stay half a texel inside their cell (no bleed from the next
+// frame), the last two texels of the plane fade out (no line along its border), and the outline
+// is a soft white stroke around the alpha edge of the cutout, only while the avatar is focused.
 function spriteMaterial(map: Texture) {
   return new ShaderMaterial({
     transparent: true,
@@ -202,6 +195,8 @@ function spriteMaterial(map: Texture) {
       map: { value: map },
       uvOffset: { value: [0, 0] },
       uvRepeat: { value: [1, 1] },
+      texel: { value: [1 / 800, 1 / 1000] }, // one texel, in cell uv
+      outline: { value: 0 }, // 0 = none, 1 = full stroke
       glitch: { value: 0 },
       seed: { value: 0 },
       opacity: { value: 1 },
@@ -217,6 +212,8 @@ function spriteMaterial(map: Texture) {
       uniform sampler2D map;
       uniform vec2 uvOffset;
       uniform vec2 uvRepeat;
+      uniform vec2 texel;
+      uniform float outline;
       uniform float glitch;
       uniform float seed;
       uniform float opacity;
@@ -224,7 +221,8 @@ function spriteMaterial(map: Texture) {
       float rnd(float x) { return fract(sin(x * 91.31 + seed * 17.13) * 43758.5453); }
       vec4 cell(vec2 uv) {
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
-        return texture2D(map, uvOffset + uv * uvRepeat);
+        vec2 inset = clamp(uv, texel * 0.5, 1.0 - texel * 0.5);
+        return texture2D(map, uvOffset + inset * uvRepeat);
       }
       void main() {
         vec2 uv = vUv;
@@ -236,9 +234,24 @@ function spriteMaterial(map: Texture) {
         vec4 b = cell(uv - vec2(split, 0.0));
         float a = max(c.a, max(r.a, b.a) * glitch);
         float scan = 1.0 - glitch * 0.45 * step(0.5, fract(vUv.y * 70.0 + seed));
-        a *= opacity * scan;
-        if (a < 0.01) discard;
         vec3 col = mix(c.rgb, vec3(r.r, c.g, b.b), glitch);
+        // the stroke: the most opaque neighbour on two rings around this pixel, outside the figure
+        float ring = 0.0;
+        if (outline > 0.001) {
+          for (int i = 0; i < 16; i++) {
+            float t = float(i) * 0.3927;
+            vec2 o = vec2(cos(t), sin(t)) * texel * 7.0;
+            ring = max(ring, max(cell(uv + o).a, cell(uv + o * 0.5).a));
+          }
+          ring = smoothstep(0.15, 0.6, ring) * (1.0 - smoothstep(0.05, 0.5, c.a)) * outline * 0.85;
+        }
+        col = mix(col, vec3(1.0), ring / max(ring + a, 1e-4));
+        a = max(a, ring);
+        // fade out the last two texels of the plane so its border never draws
+        vec2 edge = min(vUv, 1.0 - vUv) / (texel * 2.0);
+        a *= clamp(min(edge.x, edge.y), 0.0, 1.0);
+        a *= opacity * scan;
+        if (a < 0.02) discard;
         gl_FragColor = vec4(col, a);
         #include <colorspace_fragment>
       }
@@ -246,11 +259,24 @@ function spriteMaterial(map: Texture) {
   });
 }
 
+// No mipmaps: a smaller mip level would mix in pixels from the next frame of a sheet (and the
+// clear border of a PNG), which showed as faint lines around the avatar.
 function useSheetTexture(url: string) {
   const t = useLoader(TextureLoader, url);
-  t.colorSpace = SRGBColorSpace;
+  if (t.generateMipmaps || t.colorSpace !== SRGBColorSpace) {
+    t.colorSpace = SRGBColorSpace;
+    t.generateMipmaps = false;
+    t.minFilter = LinearFilter;
+    t.needsUpdate = true;
+  }
   return t;
 }
+
+const OUTLINE_IN = 6; // how fast the outline eases in and out, per second
+const texelOf = (t: Texture, cols = 1, rows = 1): [number, number] => {
+  const img = t.image as { width?: number; height?: number } | undefined;
+  return [cols / (img?.width || 800), rows / (img?.height || 1000)];
+};
 
 const STILL = avatarPlane();
 
@@ -264,10 +290,15 @@ export function PlayerSprite({ url, sheets, walker }: { url: string; sheets: She
   const group = useRef<Group>(null);
   const mesh = useRef<Mesh>(null);
   const invalidate = useThree((s) => s.invalidate);
+  const outline = useRef(0);
 
   useFrame((_, delta) => {
     const now = performance.now();
     const busy = walker.step(Math.min(delta, 1 / 20), now);
+    // focused: a soft white stroke on the cutout, gently pulsing; none when idle
+    const want = walker.selected ? 1 : 0;
+    outline.current += Math.sign(want - outline.current) * Math.min(Math.abs(want - outline.current), OUTLINE_IN * Math.min(delta, 0.1));
+    const pulse = outline.current * (0.7 + 0.3 * Math.sin(now / 420));
     const g = group.current;
     const m = mesh.current;
     if (!g || !m) return;
@@ -285,6 +316,7 @@ export function PlayerSprite({ url, sheets, walker }: { url: string; sheets: She
       u.map.value = walking ? walkTex : idleTex;
       u.uvOffset.value = uv.offset;
       u.uvRepeat.value = uv.repeat;
+      u.texel.value = texelOf(walking ? walkTex : idleTex, sheet.cols, sheet.rows);
       const p = framePlane(sheet.fit, SPEC, row);
       m.position.set(p.offsetX, p.offsetY, 0);
       m.scale.set(p.width, p.height, 1);
@@ -292,6 +324,7 @@ export function PlayerSprite({ url, sheets, walker }: { url: string; sheets: She
       u.map.value = still;
       u.uvOffset.value = [0, 0];
       u.uvRepeat.value = [1, 1];
+      u.texel.value = texelOf(still);
       m.position.set(STILL.offsetX, STILL.offsetY, 0);
       m.scale.set(STILL.width, STILL.height, 1);
     }
@@ -299,8 +332,9 @@ export function PlayerSprite({ url, sheets, walker }: { url: string; sheets: She
     u.glitch.value = look.glitch;
     u.opacity.value = look.opacity;
     u.seed.value = look.glitch > 0 ? Math.floor(now / 40) % 97 : 0;
-    // sheets animate all the time; a still avatar only redraws while it moves
-    if (busy || sheet) invalidate();
+    u.outline.value = pulse;
+    // sheets animate all the time; a still avatar only redraws while it moves or is outlined
+    if (busy || sheet || outline.current > 0) invalidate();
   });
 
   return (
@@ -330,27 +364,67 @@ export function PlayerShadow({ walker, heightM, texture, opacity }: { walker: Wa
   );
 }
 
-// A clickable object (for now the 02b test box): a white outline and a soft halo.
-export function ClickableBox({ tile, size, shadow, onRef }: { tile: Tile; size: number; shadow: CanvasTexture; onRef: (m: Mesh | null) => void }) {
+// A clickable object (for now the 02b test box), made to feel like a game (03y): a slow white glow
+// pulses around it (never a static outline), it sits on a soft round shadow, and while its panel
+// is open it floats up about 12 cm (ease out) and settles back down when it closes, with a sound
+// each way.
+const FLOAT_M = 0.12;
+const FLOAT_RATE = 7; // per second: how quickly it eases toward its height
+const GLOW_PERIOD_S = 2.4;
+
+export function ClickableBox({ tile, size, shadow, open, onRef }: { tile: Tile; size: number; shadow: CanvasTexture; open: boolean; onRef: (m: Mesh | null) => void }) {
   const [x, z] = tileCenter(...tile);
-  const edges = useMemo(() => new EdgesGeometry(new BoxGeometry(size * 1.04, size * 1.04, size * 1.04)), [size]);
+  const body = useRef<Group>(null);
+  const glow = useRef<Mesh>(null);
+  const shade = useRef<Mesh>(null);
+  const lift = useRef(0);
+  const first = useRef(true);
+  const invalidate = useThree((s) => s.invalidate);
+
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    (open ? liftSound : dropSound)();
+    invalidate();
+  }, [open, invalidate]);
+
+  useFrame((_, delta) => {
+    const target = open ? FLOAT_M : 0;
+    lift.current += (target - lift.current) * (1 - Math.exp(-FLOAT_RATE * Math.min(delta, 0.1)));
+    if (Math.abs(target - lift.current) < 1e-4) lift.current = target;
+    const t = performance.now() / 1000;
+    const wave = 0.5 - 0.5 * Math.cos((t / GLOW_PERIOD_S) * Math.PI * 2);
+    if (body.current) body.current.position.y = lift.current;
+    if (glow.current) {
+      (glow.current.material as MeshBasicMaterial).opacity = 0.06 + 0.26 * wave;
+      glow.current.scale.setScalar(1.08 + 0.06 * wave);
+    }
+    if (shade.current) {
+      const k = lift.current / FLOAT_M;
+      shade.current.scale.setScalar(1 - 0.25 * k);
+      (shade.current.material as MeshBasicMaterial).opacity = 0.32 - 0.12 * k;
+    }
+    invalidate(); // the glow never stops
+  });
+
   return (
     <group position={[x, 0, z]}>
-      <mesh rotation-x={-Math.PI / 2} position-y={0.002} renderOrder={0}>
+      <mesh ref={shade} rotation-x={-Math.PI / 2} position-y={0.002} renderOrder={0}>
         <planeGeometry args={[size * 1.7, size * 1.7]} />
-        <meshBasicMaterial map={shadow} transparent opacity={0.3} depthWrite={false} toneMapped={false} />
+        <meshBasicMaterial map={shadow} transparent opacity={0.32} depthWrite={false} toneMapped={false} />
       </mesh>
-      <mesh ref={onRef} position-y={size / 2} userData={{ clickable: true }}>
-        <boxGeometry args={[size, size, size]} />
-        <meshLambertMaterial color="#c49a6c" />
-      </mesh>
-      <lineSegments geometry={edges} position-y={size / 2} renderOrder={2}>
-        <lineBasicMaterial color="#ffffff" transparent opacity={0.9} />
-      </lineSegments>
-      <mesh position-y={size / 2} renderOrder={2}>
-        <boxGeometry args={[size * 1.14, size * 1.14, size * 1.14]} />
-        <meshBasicMaterial color="#ffffff" transparent opacity={0.35} depthWrite={false} toneMapped={false} side={BackSide} />
-      </mesh>
+      <group ref={body}>
+        <mesh ref={onRef} position-y={size / 2} userData={{ clickable: true }}>
+          <boxGeometry args={[size, size, size]} />
+          <meshLambertMaterial color="#c49a6c" />
+        </mesh>
+        <mesh ref={glow} position-y={size / 2} renderOrder={2}>
+          <boxGeometry args={[size, size, size]} />
+          <meshBasicMaterial color="#ffffff" transparent opacity={0.1} depthWrite={false} toneMapped={false} side={BackSide} />
+        </mesh>
+      </group>
     </group>
   );
 }

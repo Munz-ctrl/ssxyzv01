@@ -16,7 +16,7 @@ import {
 import anim from '../../config/animation.json';
 import { defaultRoom, type Edge, type Room, type WallRun } from '../../shared/room';
 import { makeGrid, type Grid, type Tile } from '../../shared/walk';
-import { tap as tapSound, thud } from '../lib/sfx';
+import { holdDone, holdStart, tap as tapSound, thud } from '../lib/sfx';
 import {
   AVATAR,
   cameraDirection,
@@ -57,6 +57,7 @@ const TAP_PX = 8;
 const TAP_MS = 450;
 const LINE_PICK_PX = 14;
 const AVATAR_HALF_WIDTH_M = 0.35;
+const OBJECT_REACH_TILES = 2;
 
 const BOX_SIZE = 0.5;
 const BOX_DROP = 3;
@@ -95,6 +96,8 @@ interface SceneProps {
   onHoldEdit?: () => void; // a 3 s hold on the room enters edit mode; missing = holds do nothing
   sheets?: Sheets; // idle / walk sprite sheets for the avatar (03d); none = the still PNG and the glitch move
   onOpen?: (name: string) => void; // the avatar reached a clickable object it was sent to
+  opened?: string | null; // the object whose panel is open: it floats (03y)
+  onCloseObject?: () => void; // the avatar walked away from the open object
 }
 
 interface HoldRing {
@@ -130,6 +133,8 @@ export default function Scene({
   onHoldEdit,
   sheets = {},
   onOpen,
+  opened = null,
+  onCloseObject,
 }: SceneProps) {
   const [ring, setRing] = useState<HoldRing | null>(null);
   const [debug] = useState(debugCam);
@@ -181,6 +186,15 @@ export default function Scene({
     setBoxes((b) => [...b, { id: nextId.current++, tile }]);
   }
 
+  // an open object's panel closes once the avatar is more than 2 tiles away from it (03y)
+  const closeObject = useRef(onCloseObject);
+  closeObject.current = onCloseObject;
+  useEffect(() => {
+    if (!opened || !TEST_OBJECT || opened !== TEST_OBJECT.name) return;
+    const [i, j] = TEST_OBJECT.tile;
+    if (Math.max(Math.abs(playerTile[0] - i), Math.abs(playerTile[1] - j)) > OBJECT_REACH_TILES) closeObject.current?.();
+  }, [opened, playerTile]);
+
   const gridOpacity = !grid ? 0 : editing ? EDIT_GRID : FLOOR.grid_opacity;
   const selectedEdge = selected && selected !== 'floor' ? selected : null;
 
@@ -214,7 +228,7 @@ export default function Scene({
               <Suspense fallback={null}>
                 <PlayerSprite key={url} url={url} sheets={usingPreset ? {} : sheets} walker={walker} />
               </Suspense>
-              {TEST_OBJECT && <ClickableBox tile={TEST_OBJECT.tile} size={TEST_OBJECT.size_m} shadow={softShadow()} onRef={(m) => (testBox.current = m)} />}
+              {TEST_OBJECT && <ClickableBox tile={TEST_OBJECT.tile} size={TEST_OBJECT.size_m} shadow={softShadow()} open={opened === TEST_OBJECT.name} onRef={(m) => (testBox.current = m)} />}
               {boxes.map((b) => (
                 <DropBox key={b.id} tile={b.tile} />
               ))}
@@ -338,7 +352,8 @@ function Rig({
     camera.updateMatrixWorld();
 
     // no auto-follow, except when the moving avatar would leave the screen (zoomed in)
-    if (follow && (walker.moving || walker.glitch) && !view.tween && view.zoom > 1.001) {
+    walker.selected = follow && view.focused; // the outline on the cutout (03y)
+    if (follow && walker.moving && !view.tween && view.zoom > 1.001) {
       headPoint.set(walker.pos[0], headM * 0.55, walker.pos[1]).project(camera);
       if (Math.abs(headPoint.x) > 1 - 2 * anim.camera_margin.x || Math.abs(headPoint.y) > 1 - 2 * anim.camera_margin.y) {
         const k = pxPerMeter(size.width, size.height);
@@ -402,13 +417,14 @@ function Gestures({
     let tap: { x: number; y: number; t: number } | null = null;
     let start: { zoom: number; pan: [number, number]; mid: [number, number]; dist: number } | null = null;
     let wheelTimer: ReturnType<typeof setTimeout> | undefined;
-    let hold: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+    let hold: { x: number; y: number; timer: ReturnType<typeof setTimeout>; hush: () => void } | null = null;
     let held = false; // the hold fired: this touch is used up
     let ringKey = 0;
 
     const cancelHold = () => {
       if (!hold) return;
       clearTimeout(hold.timer);
+      hold.hush();
       hold = null;
       latest.current.onRing(null);
     };
@@ -422,11 +438,11 @@ function Gestures({
         held = true;
         tap = null;
         start = null;
-        tapSound();
+        holdDone();
         navigator.vibrate?.(20);
         fire();
       }, MOVES.edit_hold_seconds * 1000);
-      hold = { x, y, timer };
+      hold = { x, y, timer, hush: holdStart(MOVES.edit_hold_seconds) };
       latest.current.onRing({ key: ++ringKey, x: e.clientX, y: e.clientY });
     };
 
@@ -555,6 +571,7 @@ function Gestures({
 
       if (avatarT <= wallT && avatarT <= floorT) {
         // tap the avatar: zoom in on it, or back out
+        tapSound();
         if (view.focused) {
           view.focused = false;
           view.moveTo(1, [0, 0], f.halfW, f.halfH);
@@ -571,6 +588,7 @@ function Gestures({
         const box = testBox.current;
         const boxHit = box && TEST_OBJECT ? raycaster.intersectObject(box, false)[0] : undefined;
         if (boxHit && boxHit.distance <= floorT + 1e-6 && TEST_OBJECT) {
+          tapSound();
           walker.goBeside(walkGrid, TEST_OBJECT.tile, canWalk, () => onOpen(TEST_OBJECT.name));
           invalidate();
           return;
