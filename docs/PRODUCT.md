@@ -42,7 +42,7 @@ v0 is one complete loop. Anything outside it waits for a later version.
 - **Bottom:** level bar left, cube count right, `[ + ]` low center.
 - **No edit button**: edit mode is the 3 second hold.
 - **Landscape:** never show the `[ + ]` button and the open input panel at the same time. The right side shows the Mission Center; `[ + ]` opens input in its place.
-- **Movement:** the free default between tiles is a short glitch transition (not a walk). Walking animations need AI generation and are paid (later).
+- **Movement:** the free default between tiles is a short glitch transition (not a walk). **Walk and custom animations are in v0 as a premium unlock** (a big cube spend or the paywall). Until AI sprite generation exists, a purchase opens a request with a **72 hour timer** and Munzir makes the sheet by hand from the templates in `docs/templates/`, then uploads it. Spec: `docs/ANIMATION.md`.
 - **Clickable objects** are outlined or glow; tapping one walks the player to it, then opens it.
 - **Camera:** angle locked (45 / -33). Zoom and pan ease, never snap. Tapping the avatar eases in on it.
 
