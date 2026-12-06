@@ -2,6 +2,37 @@
 
 Newest first.
 
+## 2026-12-05: brief 03d2, My Avatar (built, migration not applied, not deployed)
+
+`npm run typecheck` and `npm run build` pass. 146 tests pass, 9 of them new (`api/_lib/profile.test.ts` plus 4 more in `createAvatar.test.ts`). Checked in a mocked session in headless Chrome at 390 x 844 and 844 x 390. Screens are in `docs/screens/03d2-*.png`. **Nothing has run against the real database or Replicate yet.**
+
+**Waiting on Munzir for:**
+1. Apply `supabase/migrations/20261206_03d2_my_avatar.sql`. It adds `ssx_avatars.verified` and `parent_id`, `ssx_profiles.active_preset`, and a unique index so each profile question pays once. Until it is applied the app still runs: the server drops the new columns on write, and the client reads without them. Presets then don't stick after a reload, and nothing shows as verified.
+2. Still open from 03d: `ADMIN_USER_IDS` in Vercel, then deploy.
+
+**What works (mocked):**
+- **Opening it.** Tap the avatar: the 02d zoom plus the 03y outline, then My Avatar. While it is open, the camera puts the avatar's middle at a set spot on screen (`moves.my_avatar_frame` in `config/camera.json`). In portrait that is between the top and bottom blocks; in landscape, left of the right panel. `[ x ]`, a swipe down or tapping the avatar again closes it, and the camera eases back to 1x (`03d2-1-my-avatar.png`, `03d2-6-closed.png`, `03d2-7-landscape.png`).
+- **Layout.** Portrait: title and `[ x ]`, the profile bar with a percent, and the belt on top; `[ edit avatar ] [ enhance ] [ skills & stats ]` at the bottom; the room clear between them. Landscape: one panel on the right. `[ + ]` hides while My Avatar is open, because in landscape it would sit on the avatar.
+- **Profile completion** (`config/profile_questions.json`, `POST /api/memory {action: 'profile'}`):
+  - Each answer becomes a player-written memory entry in its block.
+  - It pays `profile_question` (50) once per question, ever, guarded by the unique index. Editing later updates the same entry and pays nothing, even if you deleted the entry first.
+  - Receipt: `profile: <title>` / `+50 cubes`.
+  - The bar shows answered / all (`03d2-2-answered.png`).
+- **Belt.** Your own avatars (newest first, a small drawn check on verified ones), then presets `avatar_00` to `avatar_06`, then `[ + ]`. Tapping one swaps the sprite at once, before the server answers, and then saves it with `POST /api/avatar {action: 'use'}`. Switching is free (`03d2-3-preset.png`).
+- **New avatar** (`[ + ]`): the 02c maker with `[ take a photo now ]` (camera) and `[ choose from library ]`. It always makes a separate avatar (`03d2-5-new.png`).
+- **Edit avatar**: photos of an outfit, a few words, or both. The template is your current avatar instead of the mannequin, and the prompt (`outfit.prompt` in `config/avatar.json`) keeps the person and changes only the clothes. The result is a new belt entry; the old one stays. It costs `avatar_change` (`03d2-4-edit.png`).
+- **Enhance**: the walk request moved here from settings (price, 72 h, status, ready), plus `on the phone` and `custom pose` as coming soon, plus which animations you already have (`03d2-4-enhance.png`). **Skills & stats**: coming soon.
+- The avatar and walk rows are gone from settings.
+
+**Decisions:**
+- **Questions vs. the visible avatar.** The brief wants new players to land on the questions and also wants the zoomed avatar visible. All six questions would cover the avatar, so while any are unanswered only the next one shows under the belt. Tapping the bar opens the full list, to edit answers (`03d2-2b-all-questions.png`). Once all are answered, the section sits closed under the bar.
+- **Verified on the web is a heuristic.** A photo counts as live when it came from `[ take a photo now ]` (`capture="user"`) and its file time is under 2 minutes old. A browser can't prove more than that. The Capacitor app can use the native camera later.
+- **Outfit changes inherit `verified`** and the height of the avatar they came from (`parent_id` links them).
+- **Profile cubes are left out of the daily cap**: they are a one-time, fixed amount. They still count toward lifetime earned and the room level.
+- **`avatar_07` (you, from DressUp) is not a preset**, per the note in `config/avatar.json`.
+- A preset stands at the placeholder height (1.8 m) and keeps its baked shadow.
+- `docs/ANIMATION.md` and `docs/templates/idle_sheet_template.png` had changes I didn't make (the 8-row idle). I left them uncommitted for you.
+
 ## 2026-12-05: brief 03y, quick fixes from the playtest (built, not deployed)
 
 All seven fixes are in. `npm run typecheck` and `npm run build` pass, and 137 tests pass (8 new). Checked in a mocked session in headless Chrome at 390 x 844: screens are in `docs/screens/03y-*.png`. **Not checked on a real iPhone**: the long press, swipe down and sounds need your phone after a deploy.
