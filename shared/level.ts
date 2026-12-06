@@ -3,9 +3,13 @@ export interface LevelState {
   progress: number; // 0 to 1 toward the next level; 1 at the top level
 }
 
-// Lifetime earned = positive ledger rows only, so spending never lowers the level.
-export function lifetimeEarned(rows: { delta: number }[]): number {
-  return rows.reduce((a, r) => a + Math.max(0, r.delta), 0);
+// Cubes handed back for a paid request that was not delivered (brief 03d). Positive, but not earned:
+// they never count toward the level or the daily cap.
+export const REFUND_REASON = 'animation_refund';
+
+// Lifetime earned = positive ledger rows only, so spending never lowers the level. Refunds are left out.
+export function lifetimeEarned(rows: { delta: number; reason?: string }[]): number {
+  return rows.reduce((a, r) => a + (r.reason === REFUND_REASON ? 0 : Math.max(0, r.delta)), 0);
 }
 
 // thresholds[i] is the lifetime total where level i + 1 starts (thresholds[0] = 0 is lv 1).

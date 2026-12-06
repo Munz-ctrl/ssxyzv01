@@ -49,7 +49,8 @@
     "surface": 5,
     "space_edit_library": 0,
     "new_space_live_photo": 100,
-    "new_space_upload": 1000
+    "new_space_upload": 1000,
+    "walk_animation": 2000
   },
   "agent": {
     "model": "claude-haiku-5-5",

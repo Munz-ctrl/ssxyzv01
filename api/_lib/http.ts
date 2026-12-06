@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { levelFor, lifetimeEarned } from '../../shared/level.js';
+import { levelFor, lifetimeEarned, REFUND_REASON } from '../../shared/level.js';
 import { levelUpLine, MISSION_REASON, dayStart, type ReceiptLine } from '../../shared/receipt.js';
 import { loadRules } from './rules.js';
 
@@ -63,7 +63,7 @@ export async function todayEarnings(userId: string, now: Date, tzOffsetMin: numb
       .select('delta, dump_id, reason')
       .eq('user_id', userId)
       .gt('delta', 0)
-      .neq('reason', RESCORE_REASON)
+      .not('reason', 'in', `(${RESCORE_REASON},${REFUND_REASON})`)
       .gte('created_at', dayStart(now, tzOffsetMin).toISOString()),
     'ledger today',
   ) as { delta: number; dump_id: string | null; reason: string }[];
@@ -80,13 +80,13 @@ async function lifetimeTotal(userId: string): Promise<number> {
     const rows = must(
       await admin()
         .from('ssx_ledger')
-        .select('delta')
+        .select('delta, reason')
         .eq('user_id', userId)
         .gt('delta', 0)
         .order('id')
         .range(from, from + 999),
       'ledger lifetime',
-    ) as { delta: number }[];
+    ) as { delta: number; reason: string }[];
     total += lifetimeEarned(rows);
     if (rows.length < 1000) return total;
   }
