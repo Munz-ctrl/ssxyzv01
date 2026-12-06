@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Edge } from './room.js';
-import { along, besideTile, canStep, destination, facing4, facing8, findPath, makeGrid, pathLength, type Tile } from './walk.js';
+import { along, besideTile, canStep, clearLine, destination, facing4, facing8, findPath, makeGrid, pathLength, segDist, smoothPath, tileAt, type Point, type Tile } from './walk.js';
 
 // A wall across the room on grid line j = 3, from i = 0 to i = 4: tiles (0..3, 2) and (0..3, 3)
 // can't cross; the way round is past its open end at i = 4 and 5.
@@ -102,5 +102,48 @@ describe('walking along a path', () => {
     expect(along(pts, 0.5)).toEqual({ at: [0.5, 0], seg: 0, done: false });
     expect(along(pts, 2)).toEqual({ at: [1, 1], seg: 1, done: false });
     expect(along(pts, 5)).toEqual({ at: [1, 2], seg: 1, done: true });
+  });
+});
+
+describe('straight lines (03y2)', () => {
+  const R = 0.2;
+  const centers = (start: Tile, path: Tile[]): Point[] => [start, ...path].map(([i, j]) => [i + 0.5, j + 0.5]);
+
+  it('measures segment distance', () => {
+    expect(segDist([0, 0], [2, 2], [0, 2], [2, 0])).toBe(0);
+    expect(segDist([0, 0], [1, 0], [0, 1], [1, 1])).toBeCloseTo(1);
+  });
+
+  it('walks an open room in one straight leg at any angle', () => {
+    const g = makeGrid(6, 6, []);
+    const pts = centers([0, 0], findPath(g, [0, 0], [5, 2])!);
+    expect(pts.length).toBeGreaterThan(2);
+    expect(smoothPath(g, pts, R)).toEqual([[0.5, 0.5], [5.5, 2.5]]);
+  });
+
+  it('goes around a wall in a few legs that keep clear of it', () => {
+    // a wall along x = 3 from z = 0 to z = 4: between tiles (2, j) and (3, j)
+    const walls: Edge[] = [0, 1, 2, 3].map((j) => [3, j, 'z'] as Edge);
+    const g = makeGrid(6, 6, walls);
+    const path = findPath(g, [1, 0], [5, 0])!;
+    const legs = smoothPath(g, centers([1, 0], path), R);
+    expect(legs.length).toBeLessThan(path.length + 1);
+    expect(legs.length).toBeGreaterThanOrEqual(3);
+    for (let k = 0; k < legs.length - 1; k++) expect(clearLine(g, legs[k], legs[k + 1], R)).toBe(true);
+    expect(clearLine(g, [1.5, 0.5], [5.5, 0.5], R)).toBe(false);
+  });
+
+  it('keeps clear of items', () => {
+    const g = makeGrid(6, 6, [], [[2, 2]]);
+    expect(clearLine(g, [0.5, 2.5], [5.5, 2.5], R)).toBe(false);
+    expect(clearLine(g, [0.5, 1.5], [5.5, 1.5], R)).toBe(true);
+    const legs = smoothPath(g, centers([0, 2], findPath(g, [0, 2], [5, 2])!), R);
+    for (let k = 0; k < legs.length - 1; k++) expect(clearLine(g, legs[k], legs[k + 1], R)).toBe(true);
+  });
+
+  it('finds the tile under a point', () => {
+    const g = makeGrid(6, 6, []);
+    expect(tileAt(g, [2.3, 4.9])).toEqual([2, 4]);
+    expect(tileAt(g, [-0.1, 6.2])).toEqual([0, 5]);
   });
 });

@@ -195,3 +195,69 @@ export function along(points: [number, number][], dist: number): { at: [number, 
 
 export const pathLength = (points: [number, number][]) =>
   points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), 0);
+
+// Straight lines (brief 03y2). Points are in grid units: tile (i, j) spans [i, i + 1] x [j, j + 1].
+export type Point = [number, number];
+
+const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
+const cross = (a: Point, b: Point) => a[0] * b[1] - a[1] * b[0];
+
+function pointSegDist(p: Point, a: Point, b: Point): number {
+  const [dx, dy] = sub(b, a);
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+
+// Shortest distance between segments ab and cd (0 when they cross).
+export function segDist(a: Point, b: Point, c: Point, d: Point): number {
+  const r = sub(b, a);
+  const s = sub(d, c);
+  const den = cross(r, s);
+  if (Math.abs(den) > 1e-12) {
+    const t = cross(sub(c, a), s) / den;
+    const u = cross(sub(c, a), r) / den;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return 0;
+  }
+  return Math.min(pointSegDist(a, c, d), pointSegDist(b, c, d), pointSegDist(c, a, b), pointSegDist(d, a, b));
+}
+
+// The avatar can go straight from a to b: the line keeps `clearance` from every wall segment and
+// every tile an item stands on. The room is convex, so two points inside it need no edge check.
+export function clearLine(g: Grid, a: Point, b: Point, clearance: number): boolean {
+  for (const key of g.walls) {
+    const [axis, si, sj] = key.split(':');
+    const i = Number(si);
+    const j = Number(sj);
+    const end: Point = axis === 'x' ? [i + 1, j] : [i, j + 1];
+    if (segDist(a, b, [i, j], end) < clearance) return false;
+  }
+  for (const key of g.taken) {
+    const [i, j] = key.split(',').map(Number);
+    const inside = (p: Point) => p[0] > i && p[0] < i + 1 && p[1] > j && p[1] < j + 1;
+    if (inside(a) || inside(b)) return false;
+    const corners: Point[] = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
+    for (let k = 0; k < 4; k++) if (segDist(a, b, corners[k], corners[(k + 1) % 4]) < clearance) return false;
+  }
+  return true;
+}
+
+// Drops every waypoint that has a clear line to a later one: a few straight legs instead of
+// tile-by-tile steps. Consecutive points (A* steps) are always kept as a fallback.
+export function smoothPath(g: Grid, points: Point[], clearance: number): Point[] {
+  if (points.length <= 2) return points.slice();
+  const out: Point[] = [points[0]];
+  let i = 0;
+  while (i < points.length - 1) {
+    let j = points.length - 1;
+    while (j > i + 1 && !clearLine(g, points[i], points[j], clearance)) j--;
+    out.push(points[j]);
+    i = j;
+  }
+  return out;
+}
+
+// The tile a grid point stands in, kept inside the room.
+export function tileAt(g: Grid, [x, z]: Point): Tile {
+  return [Math.min(g.width - 1, Math.max(0, Math.floor(x))), Math.min(g.depth - 1, Math.max(0, Math.floor(z)))];
+}

@@ -169,7 +169,7 @@ textarea {
   top: calc(var(--pad) + env(safe-area-inset-top));
   left: calc(var(--pad) + env(safe-area-inset-left));
   z-index: 2;
-  pointer-events: none;
+  pointer-events: auto; /* 03y2: a tap on the hud never reaches the room */
 }
 
 .tabs {

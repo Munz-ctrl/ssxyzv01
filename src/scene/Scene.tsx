@@ -56,7 +56,8 @@ const EDIT_GRID = 1; // grid line opacity in edit mode
 const TAP_PX = 8;
 const TAP_MS = 450;
 const LINE_PICK_PX = 14;
-const AVATAR_HALF_WIDTH_M = 0.35;
+const AVATAR_TAP = anim.avatar_tap;
+const FOLLOW = anim.follow;
 const OBJECT_REACH_TILES = 2;
 
 const BOX_SIZE = 0.5;
@@ -113,6 +114,7 @@ class View {
   zoom = 1;
   pan: [number, number] = [0, 0];
   focused = false;
+  follow = true; // the camera may follow the walking avatar; a manual pan or pinch pauses it until the next walk (03y2)
   tween: { from: [number, number, number]; to: [number, number, number]; t0: number; dur: number } | null = null;
 
   moveTo(zoom: number, pan: [number, number], halfW: number, halfH: number, dur = MOVES.ease_seconds) {
@@ -354,7 +356,8 @@ function Rig({
   }, [avatarOpen, view, size.width, size.height, invalidate]);
 
   const headPoint = useMemo(() => new Vector3(), []);
-  useFrame(() => {
+  const followUntil = useRef(0);
+  useFrame((_, delta) => {
     const t = view.tween;
     if (t) {
       const p = Math.min(1, (performance.now() - t.t0) / t.dur);
@@ -370,9 +373,32 @@ function Rig({
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
 
-    // no auto-follow, except when the moving avatar would leave the screen (zoomed in)
     walker.selected = follow && view.focused; // the outline on the cutout (03y)
-    if (follow && walker.moving && !view.tween && view.zoom > 1.001) {
+    // 03y2. Portrait, zoomed in: the camera follows the walking avatar, eased with a slight lag,
+    // once it leaves a small dead zone, and keeps easing a moment after it stops. While My Avatar
+    // is open the avatar is held at its framing spot instead of the centre.
+    const now = performance.now();
+    const portrait = size.width <= size.height;
+    if (walker.moving) followUntil.current = now + FOLLOW.settle_s * 1000;
+    if (follow && portrait && view.follow && !view.tween && view.zoom > 1.001 && now < followUntil.current) {
+      const s = pxPerMeter(size.width, size.height) * view.zoom;
+      const [px, py] = project([walker.pos[0], headM * 0.55, walker.pos[1]]);
+      const [fx, fy] = avatarOpen ? MOVES.my_avatar_frame.portrait : [0.5, 0.5];
+      const want: [number, number] = [px - ((fx - 0.5) * size.width) / s, py + ((fy - 0.5) * size.height) / s];
+      const dead = [(FOLLOW.dead_zone[0] * size.width) / s, (FOLLOW.dead_zone[1] * size.height) / s];
+      const ease = 1 - Math.exp(-Math.min(delta, 0.1) / FOLLOW.lag_s);
+      const next = view.pan.map((p, i) => {
+        const off = want[i] - p;
+        return p + Math.sign(off) * Math.max(0, Math.abs(off) - dead[i]) * ease;
+      }) as [number, number];
+      const c = clampView(view.zoom, next, size.width / 2 / pxPerMeter(size.width, size.height), size.height / 2 / pxPerMeter(size.width, size.height));
+      if (Math.hypot(c.pan[0] - view.pan[0], c.pan[1] - view.pan[1]) > 1e-5) {
+        view.pan = c.pan;
+        invalidate();
+      } else if (!walker.moving) followUntil.current = 0;
+    }
+    // landscape (the whole room usually fits): only when the moving avatar nears the edge
+    if (follow && !portrait && view.follow && walker.moving && !view.tween && view.zoom > 1.001) {
       headPoint.set(walker.pos[0], headM * 0.55, walker.pos[1]).project(camera);
       if (Math.abs(headPoint.x) > 1 - 2 * anim.camera_margin.x || Math.abs(headPoint.y) > 1 - 2 * anim.camera_margin.y) {
         const k = pxPerMeter(size.width, size.height);
@@ -525,6 +551,7 @@ function Gestures({
       const [lx, ly] = panLimit(zoom, f.halfW, f.halfH);
       view.zoom = zoom;
       view.focused = false;
+      view.follow = false;
       view.pan = [rubber(pan[0], -lx, lx), rubber(pan[1], -ly, ly)];
       invalidate();
     };
@@ -555,6 +582,7 @@ function Gestures({
       view.zoom = c.zoom;
       view.pan = c.pan;
       view.focused = false;
+      view.follow = false;
       invalidate();
       clearTimeout(wheelTimer);
       wheelTimer = setTimeout(settle, 120);
@@ -574,23 +602,19 @@ function Gestures({
       const ray = raycaster.ray;
       const f = frame();
 
-      // the avatar: its vertical plane through the player tile, facing the camera
-      const [dx, , dz] = cameraDirection();
-      const normal = new Vector3(dx, 0, dz).normalize();
-      const avatarPlaneHit = ray.intersectPlane(new Plane().setFromNormalAndCoplanarPoint(normal, new Vector3(player[0], 0, player[1])), new Vector3());
-      let avatarT = Infinity;
-      if (avatarPlaneHit) {
-        const u = (avatarPlaneHit.x - player[0]) * Math.cos(YAW) - (avatarPlaneHit.z - player[1]) * Math.sin(YAW);
-        if (Math.abs(u) < AVATAR_HALF_WIDTH_M && avatarPlaneHit.y > 0 && avatarPlaneHit.y < headM * 1.02) {
-          avatarT = avatarPlaneHit.distanceTo(ray.origin);
-        }
-      }
+      // the avatar wins (03y2): any tap inside its bounds on screen, feet to head plus a margin,
+      // picks it before walls, objects or the floor behind it
+      const toPx = (v: Vector3): [number, number] => [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height];
+      const [feetX, feetY] = toPx(new Vector3(player[0], 0, player[1]).project(camera));
+      const [, headY] = toPx(new Vector3(player[0], headM, player[1]).project(camera));
+      const margin = Math.max(AVATAR_TAP.min_margin_px, AVATAR_TAP.margin_m * camera.zoom); // camera.zoom = screen px per meter
+      const onAvatarSprite = Math.abs(x - feetX) <= AVATAR_TAP.half_width_m * camera.zoom + margin && y <= feetY + margin && y >= headY - margin;
       const wallHit = walls.current ? raycaster.intersectObjects(walls.current.children.filter((c) => c.userData.run), false)[0] : undefined;
       const wallT = wallHit?.distance ?? Infinity;
       const floorHit = ray.intersectPlane(floor, hitPoint);
       const floorT = floorHit ? floorHit.distanceTo(ray.origin) : Infinity;
 
-      if (avatarT <= wallT && avatarT <= floorT) {
+      if (onAvatarSprite) {
         // tap the avatar: zoom in on it, or back out
         tapSound();
         if (view.focused) {
@@ -615,6 +639,7 @@ function Gestures({
         const boxHit = box && TEST_OBJECT ? raycaster.intersectObject(box, false)[0] : undefined;
         if (boxHit && boxHit.distance <= floorT + 1e-6 && TEST_OBJECT) {
           tapSound();
+          view.follow = true;
           walker.goBeside(walkGrid, TEST_OBJECT.tile, canWalk, () => onOpen(TEST_OBJECT.name));
           invalidate();
           return;
@@ -622,6 +647,7 @@ function Gestures({
         // the floor: move there (a blocked or walled-off tile sends it to the nearest free one)
         if (floorHit) {
           const tile: Tile = [Math.floor(floorHit.x + ROOM.width / 2), Math.floor(floorHit.z + ROOM.depth / 2)];
+          view.follow = true;
           walker.go(walkGrid, tile, canWalk);
           invalidate();
           return;

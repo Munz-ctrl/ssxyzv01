@@ -10,7 +10,11 @@
     "fps": 12,
     "frames": 8,
     "rows": ["down", "up", "left", "right", "down-right", "up-right", "up-left", "down-left"],
-    "speed_m_per_s": 1.4
+    "speed_m_per_s": 2.2,
+    "sheet_speed_m_per_s": 1.4,
+    "sheet_note": "The walk sheet's fps was drawn for sheet_speed_m_per_s; playback scales with speed_m_per_s / sheet_speed_m_per_s so feet don't slide (03y2).",
+    "clearance_m": 0.2,
+    "clearance_note": "Straight legs (03y2) keep this far from walls and item tiles."
   },
   "glitch": {
     "note": "Tap to move without a walk sheet (03y): the avatar travels the path at walk speed with the RGB split and scanline jitter running the whole way (ramped in over out_ms), then settles over settle_ms. in_ms is unused since 03y.",
@@ -20,9 +24,21 @@
     "split_m": 0.06
   },
   "camera_margin": {
-    "note": "Share of the screen kept around the avatar before the camera eases to keep it in view.",
+    "note": "Landscape (and any zoomed view not in portrait follow): share of the screen kept around the avatar before the camera eases to keep it in view.",
     "x": 0.12,
     "y": 0.1
+  },
+  "follow": {
+    "note": "Portrait, zoomed in (03y2): the camera follows the walking avatar, eased with a slight lag. It only moves once the avatar leaves the dead zone (share of the screen width, height around the centre). It keeps easing for settle_s after the avatar stops. A manual pan or pinch pauses follow until the next walk. At 1x the whole room is in frame and the camera never leaves it, so there is nothing to follow.",
+    "dead_zone": [0.08, 0.06],
+    "lag_s": 0.3,
+    "settle_s": 1
+  },
+  "avatar_tap": {
+    "note": "A tap inside the avatar's bounds on screen always picks the avatar, before objects and the floor (03y2): half_width_m either side of the feet, from the feet to the head, plus margin_m all round, never less than min_margin_px (a fingertip at 1x).",
+    "half_width_m": 0.28,
+    "margin_m": 0.08,
+    "min_margin_px": 12
   },
   "start_tile": [3, 3],
   "test_object": {

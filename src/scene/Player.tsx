@@ -3,9 +3,9 @@ import { useEffect, useMemo, useRef } from 'react';
 import { BackSide, type CanvasTexture, type Group, LinearFilter, type Mesh, MeshBasicMaterial, ShaderMaterial, SRGBColorSpace, type Texture, TextureLoader } from 'three';
 import anim from '../../config/animation.json';
 import { frameAt, framePlane, frameUv, type Fit } from '../../shared/sheet';
-import { along, besideTile, destination, facing4, facing8, findPath, pathLength, type Facing4, type Facing8, type Grid, type Tile } from '../../shared/walk';
+import { along, besideTile, destination, facing4, facing8, findPath, smoothPath, tileAt, type Facing4, type Facing8, type Grid, type Point, type Tile } from '../../shared/walk';
 import { arrive as arriveSound, drop as dropSound, glitch as glitchSound, lift as liftSound, walkStart } from '../lib/sfx';
-import { AVATAR, avatarPlane, project, tileCenter, YAW } from './camera';
+import { AVATAR, avatarPlane, project, ROOM, tileCenter, YAW } from './camera';
 
 // The player in the room (brief 03d): where it stands, how it gets somewhere, and how it looks
 // while it does. Without a walk sheet a move glitches along the path; with one the avatar walks it.
@@ -34,6 +34,10 @@ const SPEC = {
 };
 const G = anim.glitch;
 
+// room meters (centred) <-> grid units (tile (i, j) spans [i, i + 1]), for the straight-line checks
+const toGrid = ([x, z]: [number, number]): Point => [x + ROOM.width / 2, z + ROOM.depth / 2];
+const fromGrid = ([x, z]: Point): [number, number] => [x - ROOM.width / 2, z - ROOM.depth / 2];
+
 // Screen direction (x right, y down) of a step on the floor.
 export function screenStep(dx: number, dz: number): [number, number] {
   const [sx, sy] = project([dx, 0, dz]);
@@ -45,8 +49,9 @@ export function screenStep(dx: number, dz: number): [number, number] {
 export class Walker {
   tile: Tile;
   pos: [number, number];
-  points: [number, number][] = []; // the path being walked, starting where the move began
-  tiles: Tile[] = []; // tile at each point after the first
+  points: [number, number][] = []; // the straight legs being walked, starting where the move began
+  goal: Tile;
+  private grid: Grid | null = null;
   dist = 0;
   moving = false;
   facing8: Facing8 = 'down';
@@ -63,26 +68,25 @@ export class Walker {
 
   constructor(tile: Tile) {
     this.tile = tile;
+    this.goal = tile;
     this.pos = tileCenter(...tile);
   }
 
-  // The tile the walker is on now, or heading into: a new path starts there, so a retarget
-  // mid-step never cuts a corner.
-  private from(): Tile {
-    if (!this.moving || !this.points.length) return this.tile;
-    const { seg } = along(this.points, this.dist);
-    return this.tiles[Math.min(seg, this.tiles.length - 1)] ?? this.tile;
+  // The tile under the walker: a new path starts there, from wherever it is on its leg.
+  private from(grid: Grid): Tile {
+    if (!this.moving) return this.tile;
+    return tileAt(grid, toGrid(this.pos));
   }
 
   go(grid: Grid, tapped: Tile, canWalk: boolean, then: (() => void) | null = null) {
-    const start = this.from();
+    const start = this.from(grid);
     const goal = destination(grid, start, tapped);
     this.send(grid, start, goal, canWalk, then);
   }
 
   // Walk (or glitch) to stand beside an object, then face it and run `then`.
   goBeside(grid: Grid, object: Tile, canWalk: boolean, then: () => void) {
-    const start = this.from();
+    const start = this.from(grid);
     const goal = besideTile(grid, start, object);
     if (!goal) return;
     const face = () => {
@@ -99,9 +103,8 @@ export class Walker {
     const path = findPath(grid, start, goal);
     if (!path) return;
     this.arrive = then;
-    // mid-step, the route first finishes the step into `start`
-    const sameTile = start[0] === this.tile[0] && start[1] === this.tile[1];
-    const route: Tile[] = this.moving && (!sameTile || !path.length) ? [start, ...path] : path;
+    // mid-leg with nowhere new to go, it still steps back to the middle of its tile
+    const route: Tile[] = this.moving && !path.length ? [start] : path;
     if (!route.length) {
       this.moving = false;
       this.finish();
@@ -113,9 +116,11 @@ export class Walker {
     if (!wasMoving) (canWalk ? walkStart : glitchSound)();
     this.glitchy = !canWalk;
     this.settle = null;
-    // points[k + 1] is the center of tiles[k]; the move starts where the avatar is
-    this.points = [[...this.pos], ...route.map((t) => tileCenter(...t))];
-    this.tiles = route;
+    // straight from where the avatar is, cutting every corner the walls and items allow (03y2)
+    const legs = smoothPath(grid, [toGrid(this.pos), ...route.map(([i, j]) => [i + 0.5, j + 0.5] as Point)], anim.walk.clearance_m);
+    this.points = legs.map(fromGrid);
+    this.goal = route[route.length - 1];
+    this.grid = grid;
     this.dist = 0;
     this.moving = true;
   }
@@ -148,14 +153,12 @@ export class Walker {
     }
     this.pos = at;
     if (done) {
-      this.setTile(this.tiles[this.tiles.length - 1]);
+      this.setTile(this.goal);
       this.walkT = 0;
       this.finish();
       return true;
     }
-    // the tile underfoot changes halfway along each step
-    const len = Math.hypot(bx - ax, bz - az);
-    if (len && Math.hypot(at[0] - ax, at[1] - az) >= len / 2) this.setTile(this.tiles[seg]);
+    if (this.grid) this.setTile(tileAt(this.grid, toGrid(at))); // the tile underfoot (walls cut away by it)
     return true;
   }
 
@@ -279,6 +282,8 @@ const texelOf = (t: Texture, cols = 1, rows = 1): [number, number] => {
 };
 
 const STILL = avatarPlane();
+// a faster walk plays the sheet faster, so the feet keep pace with the floor (03y2)
+const WALK_PLAYBACK = anim.walk.speed_m_per_s / anim.walk.sheet_speed_m_per_s;
 
 // The avatar: the still PNG, or the idle / walk sheet when there is one. Feet on the walker.
 export function PlayerSprite({ url, sheets, walker }: { url: string; sheets: Sheets; walker: Walker }) {
@@ -311,7 +316,7 @@ export function PlayerSprite({ url, sheets, walker }: { url: string; sheets: She
       const rows = walking ? anim.walk.rows : anim.idle.rows;
       const row = Math.max(0, rows.indexOf(walking ? walker.facing8 : walker.facing4));
       const frames = Math.min(sheet.cols, walking ? anim.walk.frames : anim.idle.frames);
-      const col = walking ? frameAt(walker.walkT, sheet.fps, frames, false) : frameAt(now / 1000, sheet.fps, frames, anim.idle.ping_pong);
+      const col = walking ? frameAt(walker.walkT * WALK_PLAYBACK, sheet.fps, frames, false) : frameAt(now / 1000, sheet.fps, frames, anim.idle.ping_pong);
       const uv = frameUv(col, Math.min(row, sheet.rows - 1), sheet.cols, sheet.rows);
       u.map.value = walking ? walkTex : idleTex;
       u.uvOffset.value = uv.offset;
