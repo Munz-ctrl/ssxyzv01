@@ -2,12 +2,12 @@
 
 Newest first.
 
-## 2026-12-06: brief 03f, objects (built, migration NOT applied, not deployed)
+## 2026-12-06: brief 03f, objects (built, migration applied, not deployed)
 
 `npm run typecheck` and `npm run build` pass. 164 tests pass; 13 of them are new, in `shared/objects.test.ts`, `api/_lib/tools/makeObject.test.ts` and `src/scene/Objects.test.ts`. Checked in a mocked session in headless Chrome at 390 x 844. Every `/api/objects` and `/api/dump` call was answered by a stub, with drawn stand-in cutouts. Screens are in `docs/screens/03f-*.png`. **Nothing has run against the real database, the object agent or Replicate yet.**
 
 **Waiting on Munzir for:**
-1. Apply `supabase/migrations/20261207_03f_objects.sql`. Until then the room has no objects: `/api/objects` answers 503 "objects are not switched on yet", the client shows an empty room, and inputs, missions and memory work as before. What the migration does:
+1. ~~Apply `supabase/migrations/20261207_03f_objects.sql`.~~ **Applied** by Claude on 2026-12-06 at Munzir's request in chat. Both tables were empty beforehand. Checked afterwards: every new column exists with its default; the state check is `boxed | placed | stored`; the rotation check, both indexes and the new "library read" policy are in place. The `authenticated` role can update only `tile_x`, `tile_y` and `rotation`, and `anon` cannot update at all. Row level security is still on for both tables. Before it was applied the room has no objects: `/api/objects` answers 503 "objects are not switched on yet", the client shows an empty room, and inputs, missions and memory work as before. What the migration does:
    - New library columns: `real_size_m`, `ref_image_path`, `ref_aspect`, `glb_path`, `source`, `created_by`, `prompt`, `name_key`, `shared`.
    - New placement columns: `space`, `scale`, `verified`, `mission_id`, `memory_id`, `clickable`.
    - `state` becomes `boxed | placed | stored`.
