@@ -18,6 +18,8 @@ export interface AvatarConfig {
   };
   photos: { min: number; max: number };
   stale_seconds: number;
+  presets: { files: string[] }; // 03d2: avatars anyone can stand in, files in public/avatars
+  outfit: { prompt: string; text_max: number }; // 03d2: edit avatar
 }
 
 const read = (file: string) => JSON.parse(readFileSync(join(process.cwd(), 'config', file), 'utf8'));

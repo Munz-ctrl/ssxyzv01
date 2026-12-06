@@ -32,7 +32,14 @@ export { BUCKET, signedUrl, ToolError as AvatarError };
 const KIND = 'avatar';
 
 type AvatarJob = JobRow<
-  { height_m: number; cost: number; photo_paths?: string[]; previous_avatar_id: string | null },
+  {
+    height_m: number;
+    cost: number;
+    photo_paths?: string[];
+    previous_avatar_id: string | null;
+    verified?: boolean; // 03d2: made from photos taken in the moment
+    parent_id?: string | null; // 03d2: an outfit change of this avatar
+  },
   { generate_id?: string; cutout_id?: string; raw_path?: string },
   { avatar_id?: string }
 >;
@@ -69,6 +76,50 @@ async function guideUrls(): Promise<string[]> {
   );
 }
 
+// Columns added by the 03d2 migration. Until it is applied, writes leave them out instead of failing.
+const NEW_AVATAR_COLUMNS = ['verified', 'parent_id'];
+const NEW_PROFILE_COLUMNS = ['active_preset'];
+const missingColumn = (e: { message: string; code?: string } | null) =>
+  !!e && (e.code === 'PGRST204' || e.code === '42703' || /column .* (does not exist|schema cache)/i.test(e.message));
+
+async function withoutNewColumns(
+  write: (row: Record<string, unknown>) => PromiseLike<{ error: { message: string; code?: string } | null }>,
+  row: Record<string, unknown>,
+  added: string[],
+  what: string,
+) {
+  let { error } = await write(row);
+  if (missingColumn(error)) ({ error } = await write(Object.fromEntries(Object.entries(row).filter(([k]) => !added.includes(k)))));
+  if (error) throw new Error(`${what}: ${error.message}`);
+}
+
+// Who stands in the room: one of your avatars, or a preset (which wins while it is set).
+async function setActive(userId: string, choice: { avatarId: string } | { preset: string }) {
+  const row: Record<string, unknown> =
+    'avatarId' in choice ? { user_id: userId, active_avatar_id: choice.avatarId, active_preset: null } : { user_id: userId, active_preset: choice.preset };
+  if ('preset' in choice) {
+    const { error } = await admin().from('ssx_profiles').upsert(row);
+    if (missingColumn(error)) throw new ToolError('presets need an update first. try again later.', 409);
+    if (error) throw new Error(`set preset: ${error.message}`);
+    return;
+  }
+  await withoutNewColumns((r) => admin().from('ssx_profiles').upsert(r), row, NEW_PROFILE_COLUMNS, 'set active avatar');
+}
+
+// Switching is free (03d2): any of your own avatars, or any preset from config/avatar.json.
+export async function useAvatar(userId: string, choice: { avatarId: string } | { preset: string }) {
+  if ('preset' in choice) {
+    if (!avatarConfig().presets.files.includes(choice.preset)) throw new ToolError('no such avatar', 404);
+    return setActive(userId, choice);
+  }
+  const row = must(
+    await admin().from('ssx_avatars').select('id').eq('id', choice.avatarId).eq('user_id', userId).maybeSingle(),
+    'avatar',
+  ) as { id: string } | null;
+  if (!row) throw new ToolError('no such avatar', 404);
+  return setActive(userId, choice);
+}
+
 export function checkHeight(heightM: number) {
   const { min, max } = HEIGHT_RANGE_M;
   if (!Number.isFinite(heightM) || heightM < min || heightM > max) {
@@ -81,6 +132,7 @@ export async function createAvatar(args: {
   photoUrls: string[];
   heightM: number;
   photoPaths?: string[];
+  verified?: boolean;
 }): Promise<{ jobId: string; cost: number }> {
   const { userId, photoUrls, heightM } = args;
   const cfg = avatarConfig();
@@ -101,13 +153,75 @@ export async function createAvatar(args: {
     userId,
     KIND,
     'generating',
-    { height_m: heightM, cost, photo_paths: args.photoPaths ?? [], previous_avatar_id: profile?.active_avatar_id ?? null },
+    {
+      height_m: heightM,
+      cost,
+      photo_paths: args.photoPaths ?? [],
+      previous_avatar_id: profile?.active_avatar_id ?? null,
+      verified: !!args.verified,
+      parent_id: null,
+    },
     'already making one. hang on.',
   );
 
   try {
     const g = cfg.generate;
     const prediction = await startPrediction(g, { prompt: g.prompt, image_input: [...(await guideUrls()), ...photoUrls] });
+    await updateJob(jobId, { state: { generate_id: prediction.id } });
+  } catch (err) {
+    await failJob(jobId, err, KIND);
+    throw err;
+  }
+  return { jobId, cost };
+}
+
+// Edit avatar (03d2): the player's current avatar is the template and only the clothes change,
+// from outfit photos, a few words, or both. Same generate, cutout and normalize steps after.
+// Always costs costs.avatar_change; the old avatar stays in the belt.
+export async function createOutfit(args: {
+  userId: string;
+  baseAvatarId: string;
+  photoUrls: string[];
+  photoPaths?: string[];
+  text?: string;
+}): Promise<{ jobId: string; cost: number }> {
+  const { userId, baseAvatarId, photoUrls } = args;
+  const cfg = avatarConfig();
+  const text = (args.text ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, cfg.outfit.text_max);
+  if (!photoUrls.length && !text) throw new ToolError('add a photo of the outfit or describe it');
+  if (photoUrls.length > cfg.photos.max) throw new ToolError(`up to ${cfg.photos.max} photos`);
+
+  const pick = (cols: string) => admin().from('ssx_avatars').select(cols).eq('id', baseAvatarId).eq('user_id', userId).maybeSingle();
+  let found = await pick('id, image_path, raw_path, height_m, verified');
+  if (missingColumn(found.error)) found = await pick('id, image_path, raw_path, height_m');
+  const base = must(found, 'avatar') as unknown as { id: string; image_path: string; raw_path: string | null; height_m: number | null; verified?: boolean } | null;
+  if (!base) throw new ToolError('no such avatar', 404);
+
+  const cost = loadRules().costs.avatar_change;
+  if ((await walletTotal(userId)) < cost) throw new ToolError(`not enough cubes. this costs ${cost} 🧊`, 402);
+
+  const jobId = await insertJob(
+    userId,
+    KIND,
+    'generating',
+    {
+      height_m: Number(base.height_m ?? 1.8),
+      cost,
+      photo_paths: args.photoPaths ?? [],
+      previous_avatar_id: base.id,
+      // same person: an outfit change of a verified avatar stays verified
+      verified: !!base.verified,
+      parent_id: base.id,
+    },
+    'already making one. hang on.',
+  );
+
+  try {
+    const g = cfg.generate;
+    // the raw generation has the plain gray background the model expects; the cutout PNG is the fallback
+    const template = await signedUrl(base.raw_path ?? base.image_path);
+    const prompt = cfg.outfit.prompt + (text ? ` The new outfit: ${text}.` : ' The new outfit is the one in the other photos.');
+    const prediction = await startPrediction(g, { prompt, image_input: [template, ...photoUrls] });
     await updateJob(jobId, { state: { generate_id: prediction.id } });
   } catch (err) {
     await failJob(jobId, err, KIND);
@@ -180,8 +294,9 @@ async function afterCutout(job: AvatarJob) {
   await upload(imagePath, png, 'image/png');
 
   const { count } = await db.from('ssx_avatars').select('id', { count: 'exact', head: true }).eq('user_id', userId);
-  must(
-    await db.from('ssx_avatars').insert({
+  await withoutNewColumns(
+    (row) => db.from('ssx_avatars').insert(row),
+    {
       id: avatarId,
       user_id: userId,
       version: (count ?? 0) + 1,
@@ -191,10 +306,13 @@ async function afterCutout(job: AvatarJob) {
       raw_path: job.state.raw_path ?? null,
       cutout_path: cutoutPath,
       job_id: job.id,
-    }),
+      verified: !!job.input.verified,
+      parent_id: job.input.parent_id ?? null,
+    },
+    NEW_AVATAR_COLUMNS,
     'insert avatar',
   );
-  must(await db.from('ssx_profiles').upsert({ user_id: userId, active_avatar_id: avatarId }), 'set active avatar');
+  await setActive(userId, { avatarId });
 
   // charged only once the avatar exists, so a failed job never costs anything
   await charge(userId, job.input.cost, 'avatar', loadRules().rules_version);

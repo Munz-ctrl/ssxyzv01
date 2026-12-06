@@ -40,5 +40,22 @@
     "min": 1,
     "max": 3
   },
-  "stale_seconds": 120
+  "stale_seconds": 120,
+  "presets": {
+    "note": "Avatars anyone can stand in (brief 03d2), free to switch to. Files in public/avatars, same canvas spec. The placeholder is the default when nothing is picked. avatar_07 (Munzir from DressUp) stays out of the belt.",
+    "files": [
+      "avatar_00_placeholdermaniquin.png",
+      "avatar_01.png",
+      "avatar_02.png",
+      "avatar_03.png",
+      "avatar_04.png",
+      "avatar_05.png",
+      "avatar_06.png"
+    ]
+  },
+  "outfit": {
+    "note": "Edit avatar (brief 03d2): same model as generate, but the template is the player's current avatar, and only the clothes change.",
+    "prompt": "The first image is a person standing on a plain light gray background. Keep that image exactly as it is: the same person, face, hair, skin, build, height, pose, facing direction, camera angle, framing, position and size in the frame, the same plain light gray background and soft shadow under the feet. Change only their clothes and shoes to the new outfit described below or shown in the other photos. Photorealistic. Nothing else in the image: no other people, no grid, no props, no text.",
+    "text_max": 160
+  }
 }

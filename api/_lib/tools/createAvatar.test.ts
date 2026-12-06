@@ -93,7 +93,7 @@ async function cutoutPng() {
   return sharp(data, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
 }
 
-const { advanceAvatarJob, createAvatar, discardAvatar, keepAvatar, renormalizeAvatar } = await import('./createAvatar.js');
+const { advanceAvatarJob, createAvatar, createOutfit, discardAvatar, keepAvatar, renormalizeAvatar, useAvatar } = await import('./createAvatar.js');
 const { avatarConfig } = await import('./avatarConfig.js');
 
 const U = '11111111-1111-4111-8111-111111111111';
@@ -191,5 +191,58 @@ describe('createAvatar', () => {
     tables.ssx_avatars = [{ id: 'x', user_id: U }];
     tables.ssx_ledger = [{ user_id: U, delta: 10, reason: 'base' }];
     await expect(createAvatar({ userId: U, photoUrls: photos, heightM: 1.8 })).rejects.toThrow('not enough cubes');
+  });
+});
+
+describe('my avatar (03d2)', () => {
+  it('marks an avatar made from live photos as verified', async () => {
+    const { jobId } = await createAvatar({ userId: U, photoUrls: photos, heightM: 1.8, verified: true });
+    await finish(jobId);
+    expect(tables.ssx_avatars[0]).toMatchObject({ verified: true, parent_id: null });
+    const second = await createAvatar({ userId: U, photoUrls: photos, heightM: 1.8 });
+    await finish(second.jobId);
+    expect(tables.ssx_avatars[1].verified).toBe(false);
+  });
+
+  it('switches for free between own avatars and presets, never to someone else s', async () => {
+    const { jobId } = await createAvatar({ userId: U, photoUrls: photos, heightM: 1.8 });
+    const a = (await finish(jobId)).avatar!;
+    const ledger = tables.ssx_ledger.length;
+    await useAvatar(U, { preset: 'avatar_03.png' });
+    expect(tables.ssx_profiles[0]).toMatchObject({ active_avatar_id: a.id, active_preset: 'avatar_03.png' });
+    await useAvatar(U, { avatarId: a.id });
+    expect(tables.ssx_profiles[0]).toMatchObject({ active_avatar_id: a.id, active_preset: null });
+    expect(tables.ssx_ledger).toHaveLength(ledger);
+    await expect(useAvatar(U, { preset: 'avatar_07_munz4rmDressup.png' })).rejects.toThrow('no such avatar');
+    await expect(useAvatar('22222222-2222-4222-8222-222222222222', { avatarId: a.id })).rejects.toThrow('no such avatar');
+  });
+
+  it('an outfit change starts from the current avatar, keeps the person, and makes a new belt entry', async () => {
+    const { jobId } = await createAvatar({ userId: U, photoUrls: photos, heightM: 1.7, verified: true });
+    const base = (await finish(jobId)).avatar!;
+    tables.ssx_ledger.push({ user_id: U, delta: 100, reason: 'base' });
+
+    const outfit = await createOutfit({ userId: U, baseAvatarId: base.id, photoUrls: [], text: 'black puffer,\ngrey cargos' });
+    expect(outfit.cost).toBe(30);
+    const call = started.at(-1)!;
+    const urls = call.input.image_input as string[];
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('-raw.png'); // the paid generation, gray background
+    expect(call.input.prompt).toContain(avatarConfig().outfit.prompt);
+    expect(call.input.prompt).toContain('The new outfit: black puffer, grey cargos.');
+
+    const done = await finish(outfit.jobId);
+    expect(tables.ssx_avatars).toHaveLength(2);
+    expect(tables.ssx_avatars[1]).toMatchObject({ parent_id: base.id, verified: true, height_m: 1.7 });
+    expect(tables.ssx_profiles[0].active_avatar_id).toBe(done.avatar!.id);
+    expect(tables.ssx_ledger.at(-1)).toMatchObject({ delta: -30, reason: 'avatar' });
+  });
+
+  it('an outfit change needs a photo or words, and enough cubes', async () => {
+    const { jobId } = await createAvatar({ userId: U, photoUrls: photos, heightM: 1.8 });
+    const base = (await finish(jobId)).avatar!;
+    await expect(createOutfit({ userId: U, baseAvatarId: base.id, photoUrls: [], text: '  ' })).rejects.toThrow('describe');
+    tables.ssx_ledger = [{ user_id: U, delta: 5, reason: 'base' }];
+    await expect(createOutfit({ userId: U, baseAvatarId: base.id, photoUrls: photos })).rejects.toThrow('not enough cubes');
   });
 });

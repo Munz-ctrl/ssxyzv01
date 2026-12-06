@@ -64,6 +64,8 @@ export async function todayEarnings(userId: string, now: Date, tzOffsetMin: numb
       .eq('user_id', userId)
       .gt('delta', 0)
       .not('reason', 'in', `(${RESCORE_REASON},${REFUND_REASON})`)
+      // profile answers pay once ever (03d2): they never use up the day's cap
+      .not('reason', 'like', 'profile_q:%')
       .gte('created_at', dayStart(now, tzOffsetMin).toISOString()),
     'ledger today',
   ) as { delta: number; dump_id: string | null; reason: string }[];

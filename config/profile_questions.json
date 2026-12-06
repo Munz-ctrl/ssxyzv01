@@ -1,0 +1,11 @@
+{
+  "note": "Profile completion questions (brief 03d2). Each answer becomes a player-written memory entry (title + the answer as its body) in `block`, and pays `profile_question` from cubes.json once per question. Ids are permanent: they key the ledger row (profile_q:<id>), so never reuse or rename one.",
+  "questions": [
+    { "id": "lives", "question": "where do you live right now?", "title": "where i live", "block": "places" },
+    { "id": "work", "question": "what do you do?", "title": "what i do", "block": "work" },
+    { "id": "goal", "question": "what are you working toward this year?", "title": "working toward this year", "block": "about" },
+    { "id": "people", "question": "who are the people closest to you?", "title": "the people closest to me", "block": "people" },
+    { "id": "good_day", "question": "what does a good day look like?", "title": "a good day", "block": "habits" },
+    { "id": "from", "question": "where are you from?", "title": "where i'm from", "block": "places" }
+  ]
+}

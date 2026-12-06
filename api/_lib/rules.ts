@@ -16,6 +16,7 @@ export interface CubeRules {
   costs: Record<string, number>;
   mission_tiers: Record<Tier, number>;
   daily_warmup: { cubes: number; per_task_per_day: number };
+  profile_question: number; // 03d2: each profile completion answer, once
   proof_bonus: { gps_location: number; live_photo_item: number };
 }
 
