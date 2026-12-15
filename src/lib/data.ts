@@ -8,7 +8,7 @@ import cubeRules from '../../config/cubes.json';
 import { localDay, type ReceiptLine } from '../../shared/receipt';
 import animationConfig from '../../config/animation.json';
 import { halfPath, readFit, type Fit } from '../../shared/sheet';
-import type { Size3 } from '../../shared/objects';
+import type { Look, ObjectFunction, Size3, Surface } from '../../shared/objects';
 import type { Tile } from '../../shared/walk';
 import { blockName, changesFrom } from './changes';
 import { timed } from './perf';
@@ -70,6 +70,21 @@ export interface HistoryEntry {
   ledger: { reason: string; delta: number }[];
   response: string | null;
   changes: string[]; // what the input changed, from ssx_dumps.route.results (03b)
+  failed: boolean; // 03y3: saved but not read: [ try again ]
+  route: Trace | null; // 03y3: what the agents did, for the admin dev trace
+}
+
+// The dev trace (03y3): stored in ssx_dumps.route by /api/dump.
+export interface Trace {
+  plan?: { agent: string; reason: string }[];
+  ran?: string[];
+  place?: string | null;
+  event?: { what: string; date: string | null; when_text: string } | null;
+  results?: Record<string, unknown>;
+  failed?: string[];
+  fallback?: boolean;
+  retries?: number;
+  trace?: { ms: number; calls: { agent: string; model: string; ms: number; ok: boolean; attempt: number; input_tokens?: number; output_tokens?: number; error?: string }[] };
 }
 
 export interface ActiveAvatar {
@@ -138,6 +153,7 @@ export interface ApiResult {
   dump_id?: string;
   boxes?: number; // 03f: reward boxes that dropped
   offer?: ObjectOffer; // 03f: a photo of something the player owns can join their space
+  response?: string; // 03y3: the short line shown in the input box
 }
 
 export interface ObjectOffer {
@@ -446,6 +462,8 @@ async function loadHistory(uid: string): Promise<Pick<Game, 'history' | 'dumpCou
       ledger: rows.map(({ reason, delta }) => ({ reason, delta })),
       response: d.response ?? null,
       changes: changesFrom(d.route),
+      failed: failedRoute(d.route),
+      route: d.route && typeof d.route === 'object' ? (d.route as Trace) : null,
     };
   });
 
@@ -498,6 +516,17 @@ export interface InputPhoto {
   file: File;
   live: boolean;
 }
+
+const failedRoute = (route: unknown) => {
+  const r = route as Trace | null | undefined;
+  return !!r && ((Array.isArray(r.failed) && r.failed.length > 0) || !!r.fallback);
+};
+
+// [ try again ] on an input that was saved but not read (03y3)
+export const retryDump = (dumpId: string) => post('/api/dump', { action: 'retry', dump_id: dumpId, tz_offset_min: tzOffsetMin() });
+
+// whether this player gets the admin dev trace (03y3); the server answers 404 for everyone else
+export const isAdmin = () => post<{ admin: true }>('/api/admin', { action: 'me' }).then(() => true, () => false);
 
 export async function sendDump(text: string, inputType: 'text' | 'voice', photo?: InputPhoto | null) {
   let extra: Record<string, unknown> = {};
@@ -682,7 +711,8 @@ export interface PlacedObject {
   memory_id: string | null;
   source_dump_id: string | null;
   created_at: string;
-  object: { id: string; name: string; size: Size3; aspect: number; url: string; source: string } | null; // null = still being made
+  // null = still being made. look: card (the picture) or drawn by the scene (03y3); function: what a tap opens
+  object: { id: string; name: string; size: Size3; aspect: number; url: string; source: string; look: Look; function: ObjectFunction | null; surface: Surface; color?: string } | null;
 }
 
 export interface ObjectsView {
@@ -712,6 +742,9 @@ export async function loadObjects(): Promise<ObjectsView> {
 
 export const objectAct = (id: string, act: ObjectAction, tile?: Tile | null) =>
   post<{ ok: true; waiting?: boolean }>('/api/objects', { action: 'act', id, do: act, ...(tile ? { tile } : {}) });
+
+// a free starter from the belt in the add-object sheet (03y3)
+export const placeStarterObject = (key: string, tile: Tile) => post<{ room_object_id: string }>('/api/objects', { action: 'starter', key, tile });
 
 export const objectStatus = (jobId: string) => post<ObjectJobView>('/api/objects', { action: 'status', job_id: jobId });
 
@@ -800,3 +833,14 @@ export interface SheetTarget {
 
 export const inspectSheet = (t: SheetTarget) => post<{ report: SheetReport; preview: string | null }>('/api/admin', { action: 'inspect', ...t });
 export const publishSheet = (t: SheetTarget) => post<{ animation: { id: string; kind: string; status: string }; report: SheetReport }>('/api/admin', { action: 'publish', ...t });
+
+// starter objects on the admin desk (03y3)
+export interface AdminStarter {
+  key: string;
+  name: string;
+  look: Look;
+  picture: string | null;
+  made: boolean;
+}
+export const adminStarters = () => post<{ starters: AdminStarter[] }>('/api/admin', { action: 'starters' });
+export const makeStarterPicture = (key: string) => post<{ job_id: string }>('/api/admin', { action: 'starter_picture', key });

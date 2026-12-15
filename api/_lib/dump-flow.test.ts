@@ -24,6 +24,7 @@ function from(table: string) {
     neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), q),
     gt: (k: string, v: number) => (filters.push((r) => (r[k] as number) > v), q),
     gte: (k: string, v: string) => (filters.push((r) => String(r[k] ?? '') >= v), q),
+    lt: (k: string, v: string) => (filters.push((r) => String(r[k] ?? '') < v), q),
     in: (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), q),
     insert: (p: Row | Row[]) => ((action = 'insert'), (payload = p), q),
     update: (p: Row) => ((action = 'update'), (payload = p), q),
@@ -153,7 +154,8 @@ describe('/api/dump v2', () => {
     expect(tables.ssx_profiles[0].location).toBeNull();
     expect((r.json.receipt as Row[]).filter((l) => l.kind === 'mission').map((l) => l.text)).toEqual(['mission updated: find a place']);
     expect(r.json.cubes_awarded).toBeGreaterThan(0);
-    expect(r.json).not.toHaveProperty('response');
+    // 03y3: the short response comes back for the input box
+    expect(r.json.response).toBe('distance to the L is a daily cost, price it in minutes.');
     // the universal warm-ups were seeded on the way
     expect(tables.ssx_missions.filter((m) => m.universal).map((m) => m.title)).toEqual([
       'get out of bed',
@@ -235,6 +237,20 @@ describe('/api/dump v2', () => {
     expect(tables.ssx_missions.find((m) => m.id === 'place')!.status).toBe('done');
     expect(tables.ssx_ledger.some((l) => l.reason === 'mission_completed' && l.delta === 100)).toBe(true);
     expect((r.json.receipt as Row[]).map((l) => l.text)).toContain('mission done: find a place');
+    // 03y3: it says so, and [ try again ] runs only the memory agent
+    expect((tables.ssx_dumps[0].route as Row).failed).toEqual(['memory']);
+    expect((r.json.receipt as Row[]).map((l) => l.text)).toContain('saved, but not read yet. try again from input history.');
+    calls.length = 0;
+    agents.memory = () => ({ edits: [{ op: 'add', ref: null, refs: null, block: 'places', title: 'new lease', body: 'signed it' }] });
+    const again = await dump({ action: 'retry', dump_id: tables.ssx_dumps[0].id });
+    expect(again.status).toBe(200);
+    expect(calls).toEqual(['memory']);
+    expect(tables.ssx_memory.some((m) => m.title === 'new lease')).toBe(true);
+    expect((tables.ssx_dumps[0].route as Row).failed).toBeUndefined();
+    expect((tables.ssx_dumps[0].route as Row).results).toMatchObject({ missions: { done: ['find a place +100'] } });
+    // the mission was paid once
+    expect(tables.ssx_ledger.filter((l) => l.reason === 'mission_completed')).toHaveLength(1);
+    expect(again.json.cubes_awarded).toBe(0);
   });
 
   it('the sorter failing still saves the dump and pays the base reward', async () => {
@@ -243,7 +259,53 @@ describe('/api/dump v2', () => {
     expect(r.status).toBe(200);
     expect(calls).toEqual(['sorter']);
     expect(tables.ssx_dump_parts[0].agent_version).toBe('fallback');
-    expect(tables.ssx_dumps[0].route).toEqual({ fallback: true });
+    expect(tables.ssx_dumps[0].route).toMatchObject({ fallback: true, failed: ['sorter'] });
     expect(r.json.cubes_awarded).toBeGreaterThan(0);
+    // 03y3: never a blank: the receipt says it was saved but not read
+    expect((r.json.receipt as Row[]).map((l) => l.text)).toContain('saved, but not read yet. try again from input history.');
+
+    // [ try again ]: the whole read runs, the parts are replaced, the input is not paid twice
+    const paid = tables.ssx_ledger.length;
+    agents.sorter = () => ({ parts: [part()], route: [], place: null, event: null, response: 'call her again sunday.' });
+    agents.memory = () => ({ edits: [] });
+    const again = await dump({ action: 'retry', dump_id: tables.ssx_dumps[0].id });
+    expect(again.status).toBe(200);
+    expect(again.json.response).toBe('call her again sunday.');
+    expect(tables.ssx_dump_parts.map((x) => x.agent_version)).not.toContain('fallback');
+    expect(tables.ssx_ledger).toHaveLength(paid);
+    expect((tables.ssx_dumps[0].route as Row).retries).toBe(1);
+    // and once read, there is nothing to try again
+    expect((await dump({ action: 'retry', dump_id: tables.ssx_dumps[0].id })).status).toBe(400);
+  });
+
+  it('a command gets a response too (the dec 9 couch had none)', async () => {
+    agents.sorter = () => ({
+      parts: [{ label: 'space_edit', content: 'I want a big luxurious couch in my space', ambiguous: true, signals: null, box_object: null, command_detail: 'add a big luxurious couch' }],
+      route: [],
+      place: null,
+      event: null,
+      response: null,
+    });
+    const r = await dump({ text: 'I want a big luxurious couch in my space' });
+    expect(r.json.response).toBe('to add it now: hold the room, tap a floor tile, then [ + add object ].');
+    expect(tables.ssx_dumps[0].response).toBe(r.json.response);
+  });
+
+  it('a future phrase never stores a past date (in 6 weeks, said 2026-12-06)', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-06T12:00:00Z'), toFake: ['Date'] });
+    try {
+      agents.sorter = () => ({
+        parts: [part()],
+        route: [{ agent: 'calendar', reason: 'a dated target' }],
+        place: null,
+        event: { what: 'reach 80 job applications', date: '2026-01-17', when_text: 'in 6 weeks' },
+        response: 'about 2 a day.',
+      });
+      agents.memory = () => ({ edits: [] });
+      await dump({ text: 'I gotta reach 80 job applications in 6 weeks', tz_offset_min: -300 });
+      expect((tables.ssx_dumps[0].route as Row).event).toMatchObject({ date: '2027-01-17' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -19,13 +19,14 @@ interface Props {
   objects?: PlacedObject[]; // 03f: possessions can be placed, stored things listed as my stuff
   onPlace?: (memoryId: string) => Promise<string | null>; // null = done; else what went wrong
   onPlaceStored?: (roomObjectId: string) => Promise<string | null>;
+  onOptions?: () => void; // opened by tapping an object (03y3): its object options
 }
 
 type Draft = { id: string | null; block: string; title: string; body: string };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toLowerCase();
 
-export function Memory({ game, onEdit, onClose, objects = [], onPlace, onPlaceStored }: Props) {
+export function Memory({ game, onEdit, onClose, objects = [], onPlace, onPlaceStored, onOptions }: Props) {
   const [placing, setPlacing] = useState<string | null>(null);
   const stored = objects.filter((o) => o.state === 'stored' && o.object);
 
@@ -137,7 +138,7 @@ export function Memory({ game, onEdit, onClose, objects = [], onPlace, onPlaceSt
     );
 
   return (
-    <Sheet title="memory" className="memory" onClose={onClose}>
+    <Sheet title="memory" className="memory" onClose={onClose} onOptions={onOptions}>
       <p className="empty">what sunsex knows about you. edit anything.</p>
       {error && <p className="error">{error}</p>}
       {!game.memory.length && !draft && <p className="empty">nothing yet. it fills in as you talk.</p>}

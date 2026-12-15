@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
+import { longDate } from '../../shared/dates.js';
 import { plainLine } from './apply.js';
 import { must } from './http.js';
 import { playerInput, runAgent } from './llm.js';
@@ -53,7 +54,7 @@ export async function runMemoryAgent(input: { today: string; rows: MemoryRow[]; 
     'memory',
     MemoryEdits,
     `Context (JSON): today's date and the current memory entries.\n` +
-      `<context>\n${JSON.stringify({ today: input.today, memory: memoryContext(input.rows) })}\n</context>\n\n` +
+      `<context>\n${JSON.stringify({ today: input.today, today_long: longDate(input.today), memory: memoryContext(input.rows) })}\n</context>\n\n` +
       `${playerInput(input.tag ?? 'dump', input.text)}\n\nReturn JSON only.`,
   );
   return out.edits;

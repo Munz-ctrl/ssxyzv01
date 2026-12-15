@@ -38,6 +38,14 @@ const COMMAND_NAMES: Record<string, string> = {
   sequel_image: 'sequel image',
 };
 
+// 03y3: at most one short line per change. Titles are cut to fit one line; everything else stays
+// in Input History.
+export const RECEIPT_TITLE_MAX = 40;
+export const short = (s: string, max = RECEIPT_TITLE_MAX) => {
+  const t = s.trim().replace(/\s+/g, ' ');
+  return t.length <= max ? t : `${t.slice(0, max - 3).trimEnd()}...`;
+};
+
 export function buildReceipt(input: ReceiptInput): ReceiptLine[] {
   if (input.risk) return [{ kind: 'risk', text: RISK_TEXT }];
 
@@ -53,14 +61,11 @@ export function buildReceipt(input: ReceiptInput): ReceiptLine[] {
       lines.push({ kind: 'cubes', text: `+${input.cubes} cubes`, cubes: input.cubes });
       if (input.capReached) lines.push({ kind: 'line', text: 'daily cap reached' });
     }
-    for (const m of input.missionsCreated ?? []) {
-      lines.push({ kind: 'mission', text: `+1 mission: ${m.title}` });
-      if (m.steps > 0) lines.push({ kind: 'line', text: `+${m.steps} next ${m.steps === 1 ? 'step' : 'steps'} attached` });
-    }
-    for (const m of input.missionsUpdated ?? []) lines.push({ kind: 'mission', text: `mission updated: ${m.title}` });
-    for (const m of input.dailiesAdded ?? []) lines.push({ kind: 'mission', text: `+1 daily: ${m.title}` });
+    for (const m of input.missionsCreated ?? []) lines.push({ kind: 'mission', text: `+1 mission: ${short(m.title)}` });
+    for (const m of input.missionsUpdated ?? []) lines.push({ kind: 'mission', text: `mission updated: ${short(m.title)}` });
+    for (const m of input.dailiesAdded ?? []) lines.push({ kind: 'mission', text: `+1 daily: ${short(m.title)}` });
     for (const m of done) lines.push(...doneLines(m));
-    for (const m of input.missionsRetired ?? []) lines.push({ kind: 'mission', text: `mission retired: ${m.title}` });
+    for (const m of input.missionsRetired ?? []) lines.push({ kind: 'mission', text: `mission retired: ${short(m.title)}` });
     if (input.todayUpdated) lines.push({ kind: 'line', text: `today: ${input.todayUpdated} ${input.todayUpdated === 1 ? 'item' : 'items'}` });
     if (input.memoryEdits) lines.push({ kind: 'line', text: `memory: ${input.memoryEdits} ${input.memoryEdits === 1 ? 'edit' : 'edits'}` });
     if (input.location) {
@@ -76,7 +81,7 @@ export function buildReceipt(input: ReceiptInput): ReceiptLine[] {
     lines.push({ kind: 'head', text: '[ command ]' });
     for (const c of commands) {
       const detail = (c.command_detail || c.content || '').trim();
-      lines.push({ kind: 'line', text: `${COMMAND_NAMES[c.label]}: ${detail}. saved for later` });
+      lines.push({ kind: 'line', text: `${COMMAND_NAMES[c.label]}: ${short(detail, 32)}` });
     }
   }
 
@@ -88,7 +93,7 @@ export const levelUpLine = (level: number): ReceiptLine => ({ kind: 'level', tex
 
 function doneLines(m: { title: string; cubes: number; kind?: string }): ReceiptLine[] {
   return [
-    { kind: 'mission', text: `${m.kind === 'daily' ? 'daily done' : 'mission done'}: ${m.title}` },
+    { kind: 'mission', text: `${m.kind === 'daily' ? 'daily done' : 'mission done'}: ${short(m.title)}` },
     { kind: 'cubes', text: `+${m.cubes} cubes`, cubes: m.cubes },
   ];
 }

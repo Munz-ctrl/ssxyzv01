@@ -1574,3 +1574,91 @@ div.memory-entry {
 .perf {
   --cube-edge: rgba(255, 255, 255, 0.85);
 }
+
+/* the free starter belt in the add-object sheet (03y3) */
+.starters {
+  margin-bottom: 8px;
+}
+
+.belt-item.starter {
+  width: 64px;
+  height: 78px;
+  padding: 4px 2px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.belt-item.starter img {
+  height: 50px;
+  width: 56px;
+}
+
+.starter-name {
+  font-size: 10px;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.sheet-options {
+  flex: none;
+  margin-left: auto;
+  margin-right: 12px;
+}
+
+.sheet-options + .close-x {
+  margin-left: 0;
+}
+
+/* input history: not read yet, and the admin dev trace (03y3) */
+.not-read {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 0 4px;
+  color: var(--dim);
+}
+
+.trace-summary {
+  margin: 0 0 8px;
+  color: var(--dim);
+}
+
+.trace-toggle {
+  margin-top: 6px;
+}
+
+.trace {
+  margin: 4px 0 0;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.6);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* under a main mission: tier, progress, next step; notes folded (03y3) */
+.mission-meta {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: -2px 0 4px;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.mission-meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-toggle {
+  flex: none;
+  margin-left: auto;
+  font-size: 11px;
+}

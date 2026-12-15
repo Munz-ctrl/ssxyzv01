@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
+import { futureOnly, longDate } from '../../shared/dates.js';
 import type { MissionRow } from './accountant.js';
 import { plainLine } from './apply.js';
 import { MISSION_COLUMNS } from './checks.js';
@@ -81,7 +82,7 @@ export async function runMissionsAgent(input: {
     'missions',
     MissionEdits,
     `Context (JSON): today's date, what the app remembers about the player, and their open missions.\n` +
-      `<context>\n${JSON.stringify({ today: input.today, memory: input.memory, open_missions: missionsContext(input.rows) })}\n</context>\n\n` +
+      `<context>\n${JSON.stringify({ today: input.today, today_long: longDate(input.today), memory: input.memory, open_missions: missionsContext(input.rows) })}\n</context>\n\n` +
       `${playerInput('dump', input.text)}\n\nReturn JSON only.`,
   );
   return out.edits;
@@ -191,7 +192,8 @@ export function planMissions(
           tier: e.tier ?? 'medium',
           parent_id: null,
           sort: rows.filter((m) => m.kind === 'main').length + plan.inserts.filter((m) => m.kind === 'main').length,
-          due_date: e.due_date && DATE.test(e.due_date) ? e.due_date : null,
+          // a deadline is never in the past (03y3: "in 6 weeks" once came back a year early)
+          due_date: e.due_date && DATE.test(e.due_date) ? futureOnly(e.due_date, o.today) : null,
           next_steps: subs.map((s) => s.title),
         });
         subs.forEach((s, i) => insert({ kind: 'sub', title: s.title, tier: s.tier, parent_id: main.id, sort: i, due_date: null, next_steps: [] }));

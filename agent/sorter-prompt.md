@@ -49,7 +49,7 @@ Spam and risk inputs route nowhere: `route: []`.
 ## Step 4: place and event
 
 - `place`: the place the player is now, as they named it ("shibuya inn, tokyo"), only when you routed `locator`. Else null.
-- `event`: a dated event, past or future: `{ "what": short, "date": "YYYY-MM-DD" or null, "when_text": the words the player used }`. Else null.
+- `event`: a dated event, past or future: `{ "what": short, "date": "YYYY-MM-DD" or null, "when_text": the words the player used }`. Else null. Work the date out from `today_long` in the context (it has the weekday and the year): "in 6 weeks" said on sunday 6 december 2026 is 2027-01-17. A future phrase never gives a date before today; watch the year when it crosses into the next one.
 
 ## Step 5: the response
 

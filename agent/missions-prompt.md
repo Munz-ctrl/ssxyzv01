@@ -45,4 +45,4 @@ Size every new mission by real effort and time: `tiny` (minutes), `small` (under
 }
 ```
 
-Every edit has all ten keys; unused ones are null. `due_date` is `YYYY-MM-DD`. Lowercase, plain, no emoji, no em dashes.
+Every edit has all ten keys; unused ones are null. `due_date` is `YYYY-MM-DD`, worked out from `today_long` in the context (it has the weekday and the year), and never before today. Lowercase, plain, no emoji, no em dashes.

@@ -29,7 +29,8 @@ export function rewardFrom(result: ApiResult, key: number): Reward {
   let inCommand = false;
   for (const l of receipt) {
     if (l.kind === 'head') inCommand = l.text === '[ command ]';
-    else if (l.kind === 'mission' || l.kind === 'level' || (inCommand && l.kind === 'line')) lines.push(l.text);
+    // 03y3: notes too (a box dropped, saved but not read)
+    else if (l.kind === 'mission' || l.kind === 'level' || l.kind === 'note' || (inCommand && l.kind === 'line')) lines.push(l.text);
   }
   const cubes = Math.max(0, result.cubes_awarded ?? 0);
   if (receipt[0]?.kind === 'spam' && !cubes && !lines.length) return { key, kind: 'spam', cubes: 0, lines: [] };

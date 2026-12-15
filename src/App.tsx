@@ -9,7 +9,6 @@ import { Nav, type Window } from './components/Nav';
 import { RewardOverlay, rewardFrom, type Reward } from './components/RewardOverlay';
 import { ObjectPanel } from './components/ObjectPanel';
 import { RoomEditor, type ObjectChoice, type Selection, type SurfaceChoice } from './components/RoomEditor';
-import { CloseX, Sheet } from './components/Sheet';
 import {
   addMemory,
   animationNews,
@@ -33,6 +32,9 @@ import {
   loadGame,
   loadObjects,
   makeObject,
+  placeStarterObject,
+  isAdmin,
+  retryDump,
   objectAct,
   objectFromDump,
   objectFromMemory,
@@ -63,6 +65,7 @@ import { MissionCenter } from './screens/MissionCenter';
 import { MyAvatar, type AvatarChoice } from './screens/MyAvatar';
 import { Reset } from './screens/Reset';
 import { ROOM_RULES, type ScenePick } from './scene/camera';
+import { FUNCTION_WINDOWS } from '../shared/objects';
 import type { Tile } from '../shared/walk';
 import { Cube } from './components/Cube';
 
@@ -120,7 +123,6 @@ export function App() {
   const [notice, setNotice] = useState('');
   const [resetting, setResetting] = useState(() => window.location.pathname === '/reset');
   const [adminPage, setAdminPage] = useState(() => window.location.pathname === '/admin');
-  const [opened, setOpened] = useState<string | null>(null); // a clickable object the avatar walked to (03d)
   const newsFor = useRef<string | null>(null);
   const truth = useRef({ wallet: 0, lifetime: 0 });
   const signedIn = useRef(false);
@@ -148,9 +150,11 @@ export function App() {
   const [objects, setObjects] = useState<PlacedObject[] | undefined>(undefined);
   const [objectJobs, setObjectJobs] = useState<{ id: string; box: boolean }[]>([]);
   const [openObject, setOpenObject] = useState<string | null>(null);
+  const [objectWindow, setObjectWindow] = useState<string | null>(null); // a function object whose window is open (03y3)
   const [moving, setMoving] = useState<string | null>(null);
   const [objectNote, setObjectNote] = useState('');
   const [objectBusy, setObjectBusy] = useState(false);
+  const [admin, setAdmin] = useState(false); // 03y3: the dev trace in Input History
 
   useEffect(() => installTapSound(), []);
   useEffect(() => installNoCallout(), []);
@@ -230,6 +234,11 @@ export function App() {
 
   const gameNow = useRef(game);
   gameNow.current = game;
+
+  useEffect(() => {
+    setAdmin(false);
+    if (user) void isAdmin().then(setAdmin);
+  }, [user]);
 
   // Back to the tab after a while: the server may have moved on (another device, a finished job).
   useEffect(() => {
@@ -398,6 +407,14 @@ export function App() {
 
   async function addObject(choice: ObjectChoice): Promise<boolean> {
     try {
+      if ('starter' in choice) {
+        // a free starter: on the tile now, no job (03y3)
+        if (!floorTile) return false;
+        await placeStarterObject(choice.starter, floorTile);
+        await reloadObjects();
+        setRoomNote('');
+        return true;
+      }
       const r = await makeObject({ ...choice, tile: floorTile });
       objectStarted(r.job_id);
       setRoomNote('making it. it shows up here when it is ready.');
@@ -782,11 +799,24 @@ export function App() {
     setPanel('default');
   }
 
+  // 03y3: the input box stays open and shows the short response where the questions were
   function sent(result: ApiResult) {
-    closeInput();
     // an input can touch missions, memory, history and the location line
     showReward(result, ['missions', 'memory', 'history', 'room']);
   }
+
+  // [ try again ] in Input History on an input that was saved but not read (03y3)
+  const retryInput = useCallback(
+    async (dumpId: string): Promise<string | null> => {
+      try {
+        showReward(await retryDump(dumpId), ['missions', 'memory', 'history', 'room']);
+        return null;
+      } catch (err) {
+        return message(err);
+      }
+    },
+    [showReward],
+  );
 
   const enterEdit = useEvent(() => {
     setCorner(null);
@@ -798,8 +828,31 @@ export function App() {
     setShown(truth.current);
     setEditing(true);
   });
-  const closeObject = useCallback(() => (setOpened(null), setOpenObject(null)), []);
-  const objectTapped = useCallback((id: string) => (setOpened(null), setOpenObject(id)), []);
+  const closeObject = useCallback(() => setOpenObject(null), []);
+  // a function object (03y3, the mission board) opens its window; anything else its panel
+  const objectTapped = useEvent((id: string) => {
+    const fn = objects?.find((o) => o.id === id)?.object?.function;
+    const win = fn ? FUNCTION_WINDOWS[fn] : undefined;
+    setOpenObject(id);
+    if (win) {
+      setObjectWindow(id);
+      setInputOpen(false);
+      setPanel(win);
+    }
+  });
+  // its window closes: the object goes back down
+  const closeWindow = useCallback(() => {
+    setPanel(null);
+    setObjectWindow((w) => {
+      if (w) setOpenObject(null);
+      return null;
+    });
+  }, []);
+  // [ ... ] in that window: the window goes, the object's own panel shows
+  const windowOptions = useCallback(() => {
+    setObjectWindow(null);
+    setPanel(null);
+  }, []);
   const boxTapped = useEvent((id: string) => void openBox(id));
   const placeTapped = useEvent((t: Tile) => void placeAt(t));
   const profileDone = useCallback((r: ApiResult) => showReward(r, ['memory', 'avatar']), [showReward]);
@@ -850,6 +903,8 @@ export function App() {
   // who stands in the room: a belt pick on its way, your active avatar, a preset, or the placeholder
   const standing = picked ?? (avatar ? { url: avatar.url, heightM: avatar.heightM } : game?.preset ? { url: presetUrl(game.preset), heightM: 1.8 } : null);
   const panelObject = openObject && !editing && !slot && !moving ? (objects?.find((o) => o.id === openObject && o.state === 'placed') ?? null) : null;
+  // the object whose window is open (the mission board with Mission Center): it floats too
+  const windowObject = !!objectWindow && !!slot && !editing && slot === FUNCTION_WINDOWS[objects?.find((o) => o.id === objectWindow)?.object?.function ?? 'responder'];
   const movingObject = moving && !editing ? (objects?.find((o) => o.id === moving) ?? null) : null;
   const makingObject = objectJobs.some((j) => !j.box);
 
@@ -870,11 +925,9 @@ export function App() {
         sheets: picked ? NO_SHEETS : game?.sheets,
         onAvatar: game ? avatarTapped : undefined,
         avatarOpen: slot === 'avatar',
-        onOpen: setOpened,
-        opened: opened && !editing && !slot ? opened : null,
         onCloseObject: closeObject,
         objects,
-        openObject: panelObject?.id ?? null,
+        openObject: panelObject?.id ?? (windowObject ? objectWindow : null),
         onObject: objectTapped,
         onBox: boxTapped,
         onDropObject: dropObject,
@@ -918,11 +971,19 @@ export function App() {
             onAddObject={addObject}
           />
         )}
-        {game && slot === 'missions' && <MissionCenter game={game} onCheck={checkMission} onEdit={editMissions} onClose={() => setPanel(null)} />}
+        {game && slot === 'missions' && <MissionCenter game={game} onCheck={checkMission} onEdit={editMissions} onClose={closeWindow} onOptions={windowObject ? windowOptions : undefined} />}
         {game && slot === 'memory' && (
-          <Memory game={game} onEdit={editMemory} onClose={() => setPanel(null)} objects={objects} onPlace={placeFromMemory} onPlaceStored={placeStored} />
+          <Memory
+            game={game}
+            onEdit={editMemory}
+            onClose={closeWindow}
+            objects={objects}
+            onPlace={placeFromMemory}
+            onPlaceStored={placeStored}
+            onOptions={windowObject ? windowOptions : undefined}
+          />
         )}
-        {game && slot === 'history' && <History game={game} onClose={() => setPanel(null)} />}
+        {game && slot === 'history' && <History game={game} onClose={closeWindow} onOptions={windowObject ? windowOptions : undefined} admin={admin} onRetry={retryInput} />}
         {avatarSheet && (
           <MyAvatar
             game={game}
@@ -974,15 +1035,6 @@ export function App() {
                 </button>
               </>
             )}
-          </div>
-        )}
-        {opened && !editing && !slot && (
-          <div className="object-panel">
-            <div className="card-head">
-              <span>{opened}</span>
-              <CloseX onClose={() => setOpened(null)} />
-            </div>
-            <p className="empty">coming soon</p>
           </div>
         )}
         {panelObject && (

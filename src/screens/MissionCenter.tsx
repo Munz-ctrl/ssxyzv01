@@ -15,14 +15,14 @@ interface Props {
   onCheck: (m: Mission) => Promise<string | null>; // null = done; else what went wrong
   onEdit: (e: MissionEdit) => Promise<string | null>;
   onClose: () => void;
+  onOptions?: () => void; // opened from the mission board (03y3): its object options
 }
 
 const SUBS_SHOWN = 3;
-const NOTES_SHOWN = 3;
 const LONG_PRESS_MS = 550;
 const byOrder = (a: Mission, b: Mission) => a.sort - b.sort || a.created_at.localeCompare(b.created_at);
 
-export function MissionCenter({ game, onCheck, onEdit, onClose }: Props) {
+export function MissionCenter({ game, onCheck, onEdit, onClose, onOptions }: Props) {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<Section | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
@@ -137,24 +137,36 @@ export function MissionCenter({ game, onCheck, onEdit, onClose }: Props) {
     );
   }
 
-  function notesOf(m: Mission) {
-    if (!m.notes.length) return null;
+  // 03y3: a panel shows what helps the player act. Under a mission: its tier, how far it is and
+  // the next step. The agent's notes fold behind a small `notes (n)` and are never the main text.
+  function meta(m: Mission, subs?: Mission[]) {
     const key = `notes-${m.id}`;
-    const notes = [...m.notes].reverse();
-    const shown = open.has(key) ? notes : notes.slice(0, NOTES_SHOWN);
+    const bits: string[] = [];
+    if (m.tier) bits.push(m.tier);
+    if (subs?.length) bits.push(`${subs.filter((x) => x.status === 'done').length}/${subs.length}`);
+    const next = subs?.find((x) => x.status === 'open')?.title ?? m.next_steps[0];
+    if (next) bits.push(`next: ${next}`);
+    if (!bits.length && !m.notes.length) return null;
     return (
-      <div className="notes">
-        {shown.map((n, i) => (
-          <div key={i} className="note-line">
-            {n.text}
+      <>
+        <div className="mission-meta">
+          <span>{bits.join(' · ')}</span>
+          {m.notes.length > 0 && (
+            <button className={`link notes-toggle ${open.has(key) ? 'on' : ''}`} onClick={() => toggle(key)}>
+              notes ({m.notes.length})
+            </button>
+          )}
+        </div>
+        {open.has(key) && (
+          <div className="notes">
+            {[...m.notes].reverse().map((n, i) => (
+              <div key={i} className="note-line">
+                {n.text}
+              </div>
+            ))}
           </div>
-        ))}
-        {notes.length > NOTES_SHOWN && (
-          <button className="link more" onClick={() => toggle(key)}>
-            {open.has(key) ? 'less' : `more (${notes.length - NOTES_SHOWN})`}
-          </button>
         )}
-      </div>
+      </>
     );
   }
 
@@ -214,7 +226,7 @@ export function MissionCenter({ game, onCheck, onEdit, onClose }: Props) {
   const empty = <p className="empty">nothing yet. say what you're working on.</p>;
 
   return (
-    <Sheet title="mission center" className="missions" onClose={onClose}>
+    <Sheet title="mission center" className="missions" onClose={onClose} onOptions={onOptions}>
       {error && <p className="error">{error}</p>}
 
       <section>
@@ -227,8 +239,8 @@ export function MissionCenter({ game, onCheck, onEdit, onClose }: Props) {
           return row(m, 'main', {
               children: (
                 <>
-                  {notesOf(m)}
-                  {shown.map((s) => row(s, 'main', { sub: true, on: s.status === 'done', children: notesOf(s) }))}
+                  {meta(m, subs)}
+                  {shown.map((s) => row(s, 'main', { sub: true, on: s.status === 'done', children: s.notes.length ? meta(s) : null }))}
                   {subs.length > SUBS_SHOWN && (
                     <button className="link more sub-more" onClick={() => toggle(key)}>
                       {open.has(key) ? 'less' : `more (${subs.length - SUBS_SHOWN})`}

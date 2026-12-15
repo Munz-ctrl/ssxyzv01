@@ -2,6 +2,65 @@
 
 Newest first.
 
+## 2026-12-15: brief 03y3, playtest fixes (built, not deployed)
+
+`npm run typecheck` and `npm run build` pass. 184 tests pass; 7 of them are new: `shared/dates.test.ts`, plus new and longer cases in `api/_lib/dump-flow.test.ts`. I checked every item in a mocked session in headless Chrome at 390 x 844, with every Supabase and `/api` call stubbed (screens: `docs/screens/03y3-*.png`). Nothing ran against the real database, the real agents or Replicate.
+
+**Migration to apply: `supabase/migrations/20261215_03y3_objects.sql`.** It adds three columns to `ssx_objects`: `function` (what a tap opens), and the hidden `surface` and `top_m`. It also allows `source = 'starter'` and turns every placed object that is real but not verified into imagined (today that is the salmon plate and the pixel portrait). Until it runs, the room has no objects ("objects are not switched on yet"), the same as before 03f.
+
+**1. Cube icon.** A small black square drawn by the client (`src/components/Cube.tsx`), used in the HUD, receipts, prices, history and admin. The server sends numbers only; its "not enough cubes" errors say `this costs N`. No 🧊 is left in `src`, `api`, `shared` or `config`.
+
+**2. Real means a live camera photo.** `realityOf(photo, live)` in `makeObject.ts` decides it everywhere: a photo taken now with the camera is real (and verified), while a library photo or words make it imagined. The add-object note says so. Objects placed from memory are imagined.
+
+**3. One object system.**
+- The test box is gone from `config/animation.json` and from `Player.tsx`. Every object takes the same path: tap, walk over, then the panel, or the object's function.
+- `function` on `ssx_objects`, with `open:missions` used now (`open:memory`, `open:history` and `responder` are allowed for later). A function object opens its window instead of the panel. The window gets `[ ... ]`, which opens the object's panel (move, rotate, store, remove).
+- **Starters** (`config/objects.json` > `starters`, rows `starter_<key>` in `ssx_objects` with `source = 'starter'`, synced from config by the server):
+  - test box: drawn as a box.
+  - glowy hue: drawn as a glowing orb.
+  - mission board: a card that opens Mission Center.
+  - Every player gets the test box and the mission board once (`ssx_profiles.onboarding.starters_given`); the glowy hue waits in the belt.
+  - The belt sits at the top of the add-object sheet. A starter is free and is placed at once on the tapped tile.
+- **The mission board picture** is a placeholder in the repo (`public/objects/mission-board.png`, also the test box and hue). I have no Replicate token locally, so the admin page gets a **starters** section with `[ make picture ]`. It runs the object pipeline once into the shared library and the board switches to that picture; you can run it again or replace the file.
+- **3c `surface` and `top_m`:** the object agent now fills them (prompt updated with examples). They are hidden and not used yet. The migration sets the existing three to `top`; the starters come from config (the box is `stable`, 0.5 m).
+
+**4. Input box.**
+- The questions now rotate whenever the field is empty, focused or not. Opening the panel focuses the field, which is why they never moved before. In the run, 3 different questions showed in 10 s while the field was focused.
+- After a send the panel stays open, and the AI's short response sits where the questions were, in the same style, until the next input or until the panel closes. `/api/dump` now returns `response`.
+
+**5. Show less.**
+- Under a main mission, Mission Center shows one line: tier · progress (done subs / subs) · `next:` the first open sub or step. The agent's notes fold behind `notes (n)`.
+- Receipt lines are one short line each, with titles cut at 40 characters. "+N next steps attached" is gone, and commands show only their detail.
+- The receipt overlay now also shows `note` lines: a box dropped, or saved but not read.
+
+**6. Dev trace, admins only** (`ADMIN_USER_IDS`; the client asks `/api/admin` `me`, and everyone else gets a 404 and sees nothing).
+- Input History shows today's inputs and failures at the top, and a `[ trace ]` toggle inside each input.
+- The trace shows:
+  - the sorter's plan and reasons, and the agents that ran
+  - each agent's edits and skips
+  - the event (with its date) and the place
+  - per call: model, seconds and tokens, a retry when there was one, and the error
+- Every call is recorded through an `AsyncLocalStorage` in `llm.ts`, so no agent code changed, and saved in `ssx_dumps.route.trace`. Inputs from before 03y3 say "no timing".
+
+**7. Agent bugs.**
+- **Dates:**
+  - Every agent's context now has `today_long` (for example "sunday 6 december 2026"), and the prompts say to work dates out from it.
+  - Code then checks: `eventDate` works out the plain relative phrases itself ("in 6 weeks", "tomorrow", "next month", "3 days from now"), and moves a past date that came with a future phrase forward a year. `futureOnly` keeps mission deadlines from landing in the past.
+  - The Dec 6 case ("in 6 weeks" stored as 2026-01-17) now gives 2027-01-17, as tested in `dates.test.ts` and end to end in `dump-flow.test.ts`.
+- **The Dec 9 blank** was not a crash. "I want a big luxurious couch in my space" was sorted as a `space_edit` command, so no agent ran, and a response was only saved for real inputs. Every input that is not spam or risk now gets a response; a command the sorter gave no line for gets a fallback. For a space edit it says how to add it: hold the room, tap a floor tile, `[ + add object ]`.
+- **No silent failures:**
+  - Every agent call is tried twice.
+  - If the sorter or an agent still fails, the input is saved and the dump gets `route.failed`. The receipt says "saved, but not read yet. try again from input history.", and Input History shows `[ try again ]` (`{ action: 'retry' }` on `/api/dump`).
+  - A retry reruns only what failed, using the dates of the day it was said, and never pays the input or a mission twice (tested).
+  - Once read, the input has nothing to try again.
+
+**Decisions to check:**
+- **Starters given:** only the test box and the mission board go in a new room. The glowy hue just waits in the belt.
+- **Look:** the box and the hue are drawn by the scene, not pictures, so they light and glow like the room. The board is a card like every other object.
+- **Questions on the receipt:** a command's line shows only its detail (`room edit: add a big luxurious couch`), without "saved for later". The response in the input box says what happens to it.
+
+**Not checked:** the real agents writing `surface` and `top_m`, a real retry against Anthropic, `[ make picture ]` against Replicate, landscape, a phone.
+
 ## 2026-12-15: brief 03p, smoothness (built, not deployed)
 
 `npm run typecheck` and `npm run build` pass. 177 tests pass; 13 of them are new, in `src/lib/game.test.ts`, `src/scene/activity.test.ts` and `api/_lib/sheets.test.ts`. No new features. No migration.

@@ -15,7 +15,9 @@ function shuffled(list: string[]): string[] {
 }
 
 // The input panel (brief 03a): text box, [ mic ], [ pic ] and send. No header, no receipt inside:
-// after a send the panel closes and the receipt overlay plays on the home screen.
+// the receipt overlay plays on the home screen. 03y3: the panel stays open after a send and the
+// AI's short response sits where the questions were, in the same style, until the next input or
+// until the panel closes. The full response stays in Input History.
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -57,10 +59,10 @@ export function Home({ open, onClose, onSent }: Props) {
   const [nudges] = useState(() => shuffled(nudgeConfig.nudges));
   const [nudge, setNudge] = useState(0);
   const [faded, setFaded] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [photo, setPhoto] = useState<InputPhoto | null>(null);
   const [picking, setPicking] = useState(false);
   const [preview, setPreview] = useState('');
+  const [answer, setAnswer] = useState('');
   const spoke = useRef(false);
   const recognition = useRef<Recognition | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -82,13 +84,17 @@ export function Home({ open, onClose, onSent }: Props) {
   }
 
   useEffect(() => {
-    if (!open) return recognition.current?.stop();
+    if (!open) {
+      setAnswer('');
+      return recognition.current?.stop();
+    }
     const t = setTimeout(() => box.current?.focus(), 0);
     return () => clearTimeout(t);
   }, [open]);
 
-  // Rotate the filler questions while the box is open, empty and not focused.
-  const rotating = open && !focused && !text && nudges.length > 1;
+  // Rotate the questions whenever the box is open and empty, focused or not (03y3: opening the
+  // panel focuses the field, so "not focused" meant they never moved). A response holds the spot.
+  const rotating = open && !text && !answer && nudges.length > 1;
   useEffect(() => {
     if (!rotating) return;
     let swap: ReturnType<typeof setTimeout>;
@@ -144,11 +150,13 @@ export function Home({ open, onClose, onSent }: Props) {
     recognition.current?.stop();
     setSending(true);
     setError('');
+    setAnswer('');
     try {
       const result = await sendDump(dump, spoke.current ? 'voice' : 'text', photo);
       setText('');
       setPhoto(null);
       spoke.current = false;
+      setAnswer(result.response ?? '');
       onSent(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'something broke. try again.');
@@ -171,14 +179,17 @@ export function Home({ open, onClose, onSent }: Props) {
           ref={box}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
           aria-label="input"
           rows={5}
           maxLength={20000}
           disabled={sending}
         />
-        {!text && nudges.length > 0 && (
+        {!text && answer && (
+          <span className="nudge answer" aria-live="polite">
+            {answer}
+          </span>
+        )}
+        {!text && !answer && nudges.length > 0 && (
           <span className={`nudge ${faded ? 'faded' : ''}`} aria-hidden="true">
             {nudges[nudge]}
           </span>

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { longDate } from '../../shared/dates.js';
 import { playerInput, runAgent } from './llm.js';
 import { modelFor } from './rules.js';
 
@@ -57,6 +58,7 @@ export async function sortDump(text: string, context: SorterContext): Promise<So
     `Context (JSON): today's date, what the app remembers about the player, their open missions, and earlier inputs (newest first).\n` +
       `<context>\n${JSON.stringify({
         today: context.today,
+        today_long: longDate(context.today), // 03y3: the weekday and the year, spelled out
         memory: context.memory,
         open_missions: context.openMissions,
         recent_inputs: context.recent,
