@@ -4,8 +4,9 @@ import { setSoundOn, soundOn } from '../lib/sfx';
 import { CloseX } from './Sheet';
 
 // The two square buttons under the corner text: `?` help and the gear for settings. Both are
-// placeholders for now. Settings: location (03b: live GPS sent with each input), sound, and sign
-// out. The avatar and walk rows moved to My Avatar (03d2).
+// placeholders for now. Settings: location (03b: live GPS sent with each input), sound, sign out,
+// and (03x) factory reset and delete account, each behind a typed word. The avatar and walk rows
+// moved to My Avatar (03d2).
 
 export type Corner = 'help' | 'settings';
 
@@ -13,6 +14,58 @@ interface Props {
   open: Corner | null;
   onOpen: (c: Corner | null) => void;
   signOut: () => void;
+  onAccount: (action: 'reset' | 'delete') => Promise<string | null>; // null = done; else what went wrong
+}
+
+// A row that asks for the word itself before it does anything (03x).
+function Danger({ action, label, warning, onConfirm }: { action: 'reset' | 'delete'; label: string; warning: string; onConfirm: Props['onAccount'] }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!open) {
+    return (
+      <div className="pop-row">
+        <button className="link danger" onClick={() => setOpen(true)}>
+          {label}
+        </button>
+      </div>
+    );
+  }
+  const go = async () => {
+    if (typed.trim().toLowerCase() !== action || busy) return;
+    setBusy(true);
+    setError('');
+    const err = await onConfirm(action);
+    if (err) {
+      setError(err);
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="pop-row danger-confirm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void go();
+      }}
+    >
+      <p className="empty">{warning}</p>
+      <label>
+        type <b>{action}</b> to confirm
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} autoCapitalize="off" autoComplete="off" spellCheck={false} disabled={busy} aria-label={`type ${action} to confirm`} />
+      </label>
+      <div className="row">
+        <button type="button" className="btn" onClick={() => (setOpen(false), setTyped(''), setError(''))} disabled={busy}>
+          [ cancel ]
+        </button>
+        <button className="btn" disabled={busy || typed.trim().toLowerCase() !== action}>
+          {busy ? '[ ... ]' : `[ ${label} ]`}
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+    </form>
+  );
 }
 
 function Gear() {
@@ -28,7 +81,7 @@ function Gear() {
   );
 }
 
-export function CornerMenu({ open, onOpen, signOut }: Props) {
+export function CornerMenu({ open, onOpen, signOut, onAccount }: Props) {
   const [sound, setSound] = useState(soundOn);
   const [leaving, setLeaving] = useState(false);
   const [gps, setGpsState] = useState<'on' | 'off' | 'asking' | 'blocked'>(gpsOn() ? 'on' : 'off');
@@ -110,6 +163,13 @@ export function CornerMenu({ open, onOpen, signOut }: Props) {
               </button>
             )}
           </div>
+          <Danger
+            action="reset"
+            label="factory reset"
+            warning="wipes your inputs, memory, missions, cubes, room, objects and avatars. you stay signed in and start again from zero."
+            onConfirm={onAccount}
+          />
+          <Danger action="delete" label="delete account" warning="everything above, then your sign-in. this cannot be undone." onConfirm={onAccount} />
         </div>
       )}
     </>

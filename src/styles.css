@@ -1694,3 +1694,25 @@ div.memory-entry {
 .levels .pop-row.locked {
   color: var(--dim);
 }
+
+/* settings: factory reset and delete account (03x) */
+.link.danger {
+  color: #8a1c1c;
+}
+
+.danger-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.danger-confirm input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.danger-confirm .row {
+  display: flex;
+  gap: 8px;
+}

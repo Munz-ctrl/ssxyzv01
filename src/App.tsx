@@ -35,6 +35,8 @@ import {
   placeStarterObject,
   isAdmin,
   retryDump,
+  resetAccount,
+  deleteAccount,
   objectAct,
   objectFromDump,
   objectFromMemory,
@@ -857,6 +859,27 @@ export function App() {
   const placeTapped = useEvent((t: Tile) => void placeAt(t));
   const profileDone = useCallback((r: ApiResult) => showReward(r, ['memory', 'avatar']), [showReward]);
 
+  // Settings (03x): a factory reset starts the app again as a new player; a deleted account signs
+  // out here and says so on the sign-in screen.
+  const account = useCallback(
+    async (action: 'reset' | 'delete'): Promise<string | null> => {
+      try {
+        if (action === 'reset') {
+          await resetAccount();
+          window.location.reload();
+          return null;
+        }
+        await deleteAccount();
+        signOut();
+        setNotice('your account is deleted.');
+        return null;
+      } catch (err) {
+        return message(err);
+      }
+    },
+    [signOut],
+  );
+
   const leaveReset = useCallback(() => {
     window.history.replaceState(null, '', '/');
     setResetting(false);
@@ -943,6 +966,7 @@ export function App() {
             open={corner}
             onOpen={setCorner}
             signOut={signOut}
+            onAccount={account}
           />
         ) : null
       }

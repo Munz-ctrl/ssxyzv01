@@ -2,6 +2,35 @@
 
 Newest first.
 
+## 2026-12-15: brief 03x, housekeeping (built, migration not applied)
+
+`npm run typecheck` and `npm run build` pass, and 190 tests pass (3 new, in `api/_lib/account.test.ts`). I checked the Settings flow in a mocked session in headless Chrome (screens: `docs/screens/03x-*.png`).
+
+**1. Old portfolio links.** `vercel.json` now permanently (308) redirects `/apps/portfolio` and `/apps/portfolio/*` to `/portfolio`. This is checked only by reading the config: the dev server does not run Vercel's redirects.
+
+**2. Email sender check.** Nothing is configured yet: `RESEND_API_KEY` and `ADMIN_EMAIL` are not set in Vercel, so a walk request reaches Munzir through the admin page only.
+- Every request logs which sender was used (`email sender: resend` or `email sender: admin page only`).
+- The admin page says it under the title: "new requests reach you by: ...".
+- To switch email on, set `RESEND_API_KEY` and `ADMIN_EMAIL` (optionally `RESEND_FROM`) in Vercel. This is the same Resend account as the Supabase sign-up email item on Munzir's checklist.
+
+**3. Location log.** Migration `supabase/migrations/20261215_03x_location_log.sql` adds `ssx_location_log` (`user_id, dump_id, lat, lng, city, source text | gps, at`).
+- Players can read their own rows; only `/api` writes.
+- Each time the locator resolves a place for an input (from the words or the GPS), `/api/dump` writes a row beside the profile's location line.
+- Until the migration is applied, the write is skipped quietly and nothing else changes.
+
+**4. Factory reset and delete account.** These are two new rows at the bottom of Settings, in red. Each opens a short warning and a field that wants the word itself (`reset`, `delete`); the button stays off until the word is typed. The server checks the word again.
+- **Factory reset** (`/api/account`):
+  - Deletes every row with the player's `user_id` in every `ssx_` table, children first so no key between them blocks it: room objects, checks, ledger (the wallet is a view of it), dump parts, wishlist, vault, location log, memory, missions, animations, profile, avatars, jobs, dumps.
+  - Also deletes the player's own photo objects (the shared library stays) and every file under their folder in storage.
+  - The app then reloads and starts as a brand new player: the profile and starter objects come back on the first load, like a new sign-up.
+- **Delete account:** the reset, then the sign-in through the Supabase admin API. It signs out here and the sign-in screen says "your account is deleted."
+
+**Legacy foreign keys** (checked read-only in the database): `locations.created_by` points at the sign-in with no delete action, so a hard delete fails for anyone who made a location. `dressup_personal_credits.user_id` cascades, so a hard delete would remove legacy rows. Both conflict with "leave legacy rows alone", so the sign-in is **soft-deleted**: it can never sign in again and its email is freed, while the row stays and no legacy table is touched. `players.owner_id` has no foreign key to the sign-in.
+
+**Not checked:** a real reset or delete against the database (only the in-memory test and the mocked UI), the redirect on Vercel, and the location log (waits for the migration).
+
+**Munzir's checklist (not code, still open):** Resend as the Supabase email sender and higher auth rate limits; 3 to 5 testers; the one-week honest check.
+
 ## 2026-12-15: brief 03d3, My Avatar v2 (built, not deployed)
 
 `npm run typecheck` and `npm run build` pass, and 187 tests pass. The new tests cover the 4 facings (`shared/walk.test.ts`) and the zoom curve (`src/scene/camera.test.ts`). I checked it in a mocked session in headless Chrome, portrait 390 x 844 and landscape 844 x 390 (screens: `docs/screens/03d3-*.png`). No migration.
