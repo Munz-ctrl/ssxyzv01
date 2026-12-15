@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import anim from '../../config/animation.json';
-import { adminList, inspectSheet, publishSheet, uploadSheet, type AdminList, type AdminRow, type SheetReport, type SheetTarget } from '../lib/data';
+import {
+  adminList,
+  adminStarters,
+  inspectSheet,
+  makeStarterPicture,
+  objectStatus,
+  publishSheet,
+  uploadSheet,
+  type AdminList,
+  type AdminRow,
+  type AdminStarter,
+  type SheetReport,
+  type SheetTarget,
+} from '../lib/data';
 import { AVATAR } from '../scene/camera';
 import { Cubes } from '../components/Cube';
 
@@ -98,6 +111,8 @@ export function Admin({ onExit }: { onExit: () => void }) {
             </div>
           </section>
 
+          <Starters />
+
           <section>
             <h3>live</h3>
             {!list.recent.length && <p className="empty">none yet.</p>}
@@ -114,6 +129,58 @@ export function Admin({ onExit }: { onExit: () => void }) {
         </>
       )}
     </div>
+  );
+}
+
+// 03y3: the starter objects every player can place for free. A card starter (the mission board)
+// can get its picture made once through the object pipeline; until then the repo picture shows.
+function Starters() {
+  const [starters, setStarters] = useState<AdminStarter[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+
+  const load = () => adminStarters().then((r) => setStarters(r.starters), (err) => setNote(err instanceof Error ? err.message : 'could not load'));
+  useEffect(() => void load(), []);
+
+  async function make(key: string) {
+    setBusy(key);
+    setNote('');
+    try {
+      const { job_id } = await makeStarterPicture(key);
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 2500));
+        const job = await objectStatus(job_id);
+        if (job.status === 'failed') throw new Error(job.error ?? 'the picture failed');
+        if (job.status === 'done') break;
+      }
+      await load();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'the picture failed');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section>
+      <h3>starters</h3>
+      {note && <p className="error">{note}</p>}
+      {!starters && !note && <p className="empty">loading.</p>}
+      {starters?.map((s) => (
+        <div key={s.key} className="admin-row">
+          {s.picture ? <img src={s.picture} alt="" className="thumb" /> : <span className="thumb" />}
+          <span className="admin-what">
+            {s.name} · {s.look}
+            <span className="when"> {s.made ? 'made' : 'placeholder'}</span>
+          </span>
+          {s.look === 'card' && (
+            <button className="btn" disabled={!!busy} onClick={() => void make(s.key)}>
+              {busy === s.key ? '[ ... ]' : s.made ? '[ make again ]' : '[ make picture ]'}
+            </button>
+          )}
+        </div>
+      ))}
+    </section>
   );
 }
 

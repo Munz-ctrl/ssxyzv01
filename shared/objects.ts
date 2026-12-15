@@ -108,3 +108,44 @@ export function cardSize(size: Size3, rotation: number, aspect: number, tiltRad:
   const screenH = h * Math.cos(tiltRad) + ((w + d) / Math.SQRT2) * Math.sin(tiltRad);
   return { width: screenH * aspect, height: screenH / Math.cos(tiltRad) };
 }
+
+// --- starter objects (03y3) ---------------------------------------------------------------------
+// Free shared objects listed in config/objects.json (starters.list). Their library rows have the
+// id `starter_<key>`. A look other than `card` is drawn by the scene, not from a picture.
+
+export type Look = 'card' | 'box' | 'hue';
+export type ObjectFunction = 'open:missions' | 'open:memory' | 'open:history' | 'responder';
+export type Surface = 'stable' | 'top';
+
+export interface Starter {
+  key: string;
+  name: string;
+  look: Look;
+  size_m: number[];
+  surface: Surface;
+  top_m?: number;
+  function?: ObjectFunction;
+  picture: string; // a repo file under public/, used until a generated one is stored
+  aspect: number;
+  color?: string;
+  make?: string; // what to draw for [ make picture ] on the admin desk
+  default?: { tile: [number, number] | null }; // given once to every player
+}
+
+export const STARTER_PREFIX = 'starter_';
+export const starterId = (key: string) => STARTER_PREFIX + key;
+export const starterKey = (id: string) => (id.startsWith(STARTER_PREFIX) ? id.slice(STARTER_PREFIX.length) : null);
+
+// The window a function object opens.
+export const FUNCTION_WINDOWS: Partial<Record<ObjectFunction, 'missions' | 'memory' | 'history'>> = {
+  'open:missions': 'missions',
+  'open:memory': 'memory',
+  'open:history': 'history',
+};
+
+// The stack label (03y3 3c): stable objects keep the height of their top; top objects have none.
+export function stackLabel(surface: unknown, heightM: number, topM?: unknown): { surface: Surface; top_m: number | null } {
+  if (surface !== 'stable') return { surface: 'top', top_m: null };
+  const t = Number(topM);
+  return { surface: 'stable', top_m: Number.isFinite(t) && t > 0 ? Math.min(t, heightM) : heightM };
+}

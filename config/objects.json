@@ -40,5 +40,65 @@
   "box": {
     "note": "Reward boxes (a finished main quest). The box is the loading state: it opens once the object exists.",
     "size_m": 0.5
+  },
+  "starters": {
+    "note": "Free starter objects (03y3): shared library rows (id starter_<key>, source starter) every player can place at once, no generation and no cubes. The server writes the rows from this list, so a new starter needs no code. look: card (a picture), box (the 02b test box, drawn), hue (a floating glowing orb, drawn). picture: the repo file used until [ make picture ] on the admin desk stores a generated one. default: given once to every player (tile, or null to set it down near the avatar). surface and top_m: the hidden stack label (03y3 3c).",
+    "list": [
+      {
+        "key": "test_box",
+        "name": "test box",
+        "look": "box",
+        "size_m": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "surface": "stable",
+        "top_m": 0.5,
+        "picture": "/objects/test-box.png",
+        "default": {
+          "tile": [
+            1,
+            4
+          ]
+        },
+        "aspect": 0.982
+      },
+      {
+        "key": "glowy_hue",
+        "name": "glowy hue",
+        "look": "hue",
+        "size_m": [
+          0.4,
+          0.4,
+          0.4
+        ],
+        "surface": "top",
+        "color": "#ffd9a8",
+        "picture": "/objects/glowy-hue.png",
+        "aspect": 0.875
+      },
+      {
+        "key": "mission_board",
+        "name": "mission board",
+        "look": "card",
+        "function": "open:missions",
+        "size_m": [
+          0.7,
+          0.12,
+          1.3
+        ],
+        "surface": "top",
+        "picture": "/objects/mission-board.png",
+        "make": "a small standing wooden notice board on two legs, a few paper notes and a checklist pinned to it",
+        "default": {
+          "tile": null
+        },
+        "aspect": 0.556
+      }
+    ]
+  },
+  "surface": {
+    "note": "03y3 3c: the object agent labels every object. stable: a big object with a clear flat steady top (a table, a car, a dumpster); top_m is the height of that surface. top: small or unsteady, nothing goes on it (a plate, a t-shirt, a trash bag)."
   }
 }

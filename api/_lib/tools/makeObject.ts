@@ -3,7 +3,20 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { bestMatch, clampSize, fits, footprintTiles, nameKey, nextRotation, type Size3 } from '../../../shared/objects.js';
+import {
+  bestMatch,
+  clampSize,
+  fits,
+  footprintTiles,
+  nameKey,
+  nextRotation,
+  stackLabel,
+  type Look,
+  type ObjectFunction,
+  type Size3,
+  type Starter,
+  type Surface,
+} from '../../../shared/objects.js';
 import type { Room } from '../../../shared/room.js';
 import { tileKey, type Tile } from '../../../shared/walk.js';
 import { admin, must, walletTotal } from '../http.js';
@@ -43,6 +56,7 @@ export interface ObjectConfig {
   size_limits_m: { min: number; max: number };
   reuse: { similarity: number };
   stale_seconds: number;
+  starters: { list: Starter[] };
 }
 
 let config: ObjectConfig | null = null;
@@ -57,6 +71,10 @@ export const itemPrice = () => loadRules().costs.item ?? 0;
 
 export type Reality = 'real' | 'imagined';
 
+// 03y3: only a photo taken in the app just now (`[ take one now ]`, file under 2 minutes old) makes
+// a real object. A library photo, typed words, a reward or a memory entry make an imagined one.
+export const realityOf = (photoPath: string | null | undefined, live: boolean): Reality => (photoPath && live ? 'real' : 'imagined');
+
 export type ObjectInput = {
   request?: string; // what the player typed (floor tile, or the input text with a photo)
   reward?: string; // the finished main quest's title
@@ -70,11 +88,12 @@ export type ObjectInput = {
   mission_id?: string | null;
   memory_id?: string | null;
   source_dump_id?: string | null;
+  starter_key?: string; // 03y3: an admin's [ make picture ] for a starter object, no placement
 };
 
 type ObjectJob = JobRow<
   ObjectInput,
-  { name?: string; size?: Size3; clean?: boolean; generate_id?: string; cutout_id?: string },
+  { name?: string; size?: Size3; clean?: boolean; generate_id?: string; cutout_id?: string; surface?: Surface; top_m?: number | null },
   { room_object_id?: string; object_id?: string; reused?: boolean }
 >;
 
@@ -91,6 +110,8 @@ export const Named = z.object({
   name: z.string(),
   real_size_m: z.array(z.number()),
   clean_photo: z.boolean(),
+  surface: z.enum(['stable', 'top']), // 03y3 3c: the hidden stack label
+  top_m: z.number().nullable(),
 });
 export type Named = z.infer<typeof Named>;
 
@@ -224,6 +245,15 @@ async function afterNaming(job: ObjectJob) {
   if (!(await updateJob(job.id, { step: 'naming:busy' }, 'naming'))) return;
   const cfg = objectConfig();
   const i = job.input;
+  const starter = i.starter_key ? cfg.starters.list.find((s) => s.key === i.starter_key) : undefined;
+  if (starter) {
+    // a starter's name, size and label come from config: straight to the picture
+    const g = cfg.generate;
+    const p = await startPrediction(g, { prompt: g.prompt.replace('{subject}', starter.make ?? starter.name) });
+    const size = clampSize(starter.size_m, cfg.size_limits_m.min, cfg.size_limits_m.max);
+    await updateJob(job.id, { step: 'generating', state: { name: starter.name, size, clean: false, generate_id: p.id } });
+    return;
+  }
   const photoUrl = i.photo_path ? await signedUrl(i.photo_path) : null;
   const parts = [
     i.request ? playerInput('request', i.request) : '',
@@ -234,13 +264,14 @@ async function afterNaming(job: ObjectJob) {
   const named = await runAgent('object', Named, parts.join('\n\n'), 600, photoUrl ? [photoUrl] : []);
   const name = line(named.name, cfg.name_max_chars).toLowerCase() || 'object';
   const size = clampSize(named.real_size_m, cfg.size_limits_m.min, cfg.size_limits_m.max);
+  const label = stackLabel(named.surface, size[2], named.top_m);
 
   const library = must(
     await admin().from('ssx_objects').select('id, name').eq('shared', true).eq('is_active', true).not('ref_image_path', 'is', null).limit(1000),
     'library',
   ) as { id: string; name: string }[];
   const plan = planObject({ name, clean_photo: named.clean_photo }, !!photoUrl, library, cfg.reuse.similarity);
-  const state = { name, size, clean: named.clean_photo };
+  const state = { name, size, clean: named.clean_photo, ...label };
 
   if (plan.kind === 'reuse') {
     await updateJob(job.id, { step: 'processing', state });
@@ -276,6 +307,14 @@ async function afterCutout(job: ObjectJob) {
   const picture = await download(url);
   const { png, aspect } = await trimCutout(picture.bytes, cfg.trim_alpha_threshold);
 
+  if (job.input.starter_key) {
+    const path = `_library/objects/starter_${job.input.starter_key}_${randomUUID().slice(0, 8)}.png`;
+    await upload(path, png, 'image/png');
+    must(await admin().from('ssx_objects').update({ ref_image_path: path, ref_aspect: aspect }).eq('id', `starter_${job.input.starter_key}`), 'starter picture');
+    await updateJob(job.id, { status: 'done', step: 'done', output: { object_id: `starter_${job.input.starter_key}` } });
+    return;
+  }
+
   // shared objects live in one library folder; a player's own photo stays in their folder
   const shared = !job.input.photo_path;
   const id = `obj_${randomUUID()}`;
@@ -297,6 +336,8 @@ async function afterCutout(job: ObjectJob) {
         ref_image_path: path,
         ref_aspect: aspect,
         source: job.input.photo_path && job.state.clean ? 'upload' : 'generated',
+        surface: job.state.surface ?? 'top',
+        top_m: job.state.top_m ?? null,
         created_by: job.user_id,
         prompt: job.input.request ?? job.input.reward ?? job.input.memory ?? null,
         shared,
@@ -341,7 +382,7 @@ async function place(job: ObjectJob, objectId: string): Promise<string> {
         tile_y: tile?.[1] ?? null,
         rotation: 0,
         reality: i.reality,
-        verified: i.reality === 'real' && i.live,
+        verified: i.reality === 'real' && !!i.photo_path && i.live,
         memory_id: i.memory_id ?? null,
         source_dump_id: i.source_dump_id ?? null,
         placed_at: new Date().toISOString(),
@@ -402,11 +443,13 @@ interface LibraryRow {
   ref_image_path: string | null;
   ref_aspect: number | null;
   source: string;
+  function: ObjectFunction | null;
+  surface: Surface;
 }
 
 const PLACEMENT = 'id, object_id, tile_x, tile_y, rotation, state, reality, verified, mission_id, memory_id, source_dump_id, created_at';
 
-async function objectSizes(ids: string[]): Promise<Map<string, Size3>> {
+export async function objectSizes(ids: string[]): Promise<Map<string, Size3>> {
   if (!ids.length) return new Map();
   const rows = must(await admin().from('ssx_objects').select('id, real_size_m').in('id', ids), 'object sizes') as { id: string; real_size_m: number[] | null }[];
   return new Map(rows.map((r) => [r.id, (r.real_size_m?.length === 3 ? r.real_size_m.map(Number) : [0.5, 0.5, 0.5]) as Size3]));
@@ -431,7 +474,7 @@ async function occupied(userId: string, skip: string | null): Promise<{ taken: S
 export { fits }; // shared/objects.ts: the client picks drop tiles with the same rule
 
 
-async function tilesFree(userId: string, tile: Tile, size: Size3, rotation: number, skip: string | null): Promise<boolean> {
+export async function tilesFree(userId: string, tile: Tile, size: Size3, rotation: number, skip: string | null): Promise<boolean> {
   const { taken, room } = await occupied(userId, skip);
   const [width, depth] = roomSize();
   return fits(footprintTiles(tile, size, rotation), width, depth, taken, room.walls.map((w) => w.edge));
@@ -454,7 +497,7 @@ export interface PlacedObject {
   memory_id: string | null;
   source_dump_id: string | null;
   created_at: string;
-  object: { id: string; name: string; size: Size3; aspect: number; url: string; source: string } | null;
+  object: { id: string; name: string; size: Size3; aspect: number; url: string; source: string; look: Look; function: ObjectFunction | null; surface: Surface; color?: string } | null;
 }
 
 export interface ObjectsView {
@@ -469,9 +512,17 @@ export async function listObjects(userId: string): Promise<ObjectsView> {
   const rows = must(await db.from('ssx_room_objects').select(PLACEMENT).eq('user_id', userId).eq('space', 'home').order('created_at'), 'room objects') as PlacementRow[];
   const ids = [...new Set(rows.map((r) => r.object_id).filter((x): x is string => !!x))];
   const lib = ids.length
-    ? (must(await db.from('ssx_objects').select('id, name, real_size_m, ref_image_path, ref_aspect, source').in('id', ids), 'library') as LibraryRow[])
+    ? (must(await db.from('ssx_objects').select('id, name, real_size_m, ref_image_path, ref_aspect, source, function, surface').in('id', ids), 'library') as LibraryRow[])
     : [];
-  const urls = new Map(await Promise.all(lib.filter((o) => o.ref_image_path).map(async (o) => [o.id, await signedUrl(o.ref_image_path!)] as const)));
+  // a starter without a generated picture shows its repo picture (03y3)
+  const starters = new Map(objectConfig().starters.list.map((s) => [`starter_${s.key}`, s]));
+  const urls = new Map(
+    await Promise.all(
+      lib
+        .filter((o) => o.ref_image_path || starters.has(o.id))
+        .map(async (o) => [o.id, o.ref_image_path ? await signedUrl(o.ref_image_path) : starters.get(o.id)!.picture] as const),
+    ),
+  );
   const byId = new Map(lib.map((o) => [o.id, o]));
   const jobs = must(
     await db.from('ssx_jobs').select('id, step, input').eq('user_id', userId).eq('status', 'working').like('kind', 'object%'),
@@ -497,9 +548,14 @@ export async function listObjects(userId: string): Promise<ObjectsView> {
                 id: o.id,
                 name: o.name,
                 size: (o.real_size_m?.length === 3 ? o.real_size_m.map(Number) : [0.5, 0.5, 0.5]) as Size3,
-                aspect: Number(o.ref_aspect) || 1,
+                aspect: Number(o.ref_aspect) || starters.get(o.id)?.aspect || 1,
                 url: urls.get(o.id)!,
                 source: o.source,
+                // a drawn starter keeps its look even after a picture is made for the belt
+                look: starters.get(o.id)?.look ?? 'card',
+                function: o.function ?? null,
+                surface: o.surface ?? 'top',
+                ...(starters.get(o.id)?.color ? { color: starters.get(o.id)!.color } : {}),
               }
             : null,
       };
@@ -581,6 +637,7 @@ export async function placeFromMemory(userId: string, memoryId: string): Promise
     if (existing[0].state === 'stored') await db.from('ssx_room_objects').update({ state: 'placed', tile_x: null, tile_y: null }).eq('id', existing[0].id).eq('user_id', userId);
     return { roomObjectId: existing[0].id };
   }
-  const { jobId, cost } = await makeObject({ userId, memory: [entry.title, entry.body].filter(Boolean).join(': '), reality: 'real', memoryId });
+  // no photo, so imagined (03y3): only a live photo makes a real object
+  const { jobId, cost } = await makeObject({ userId, memory: [entry.title, entry.body].filter(Boolean).join(': '), reality: 'imagined', memoryId });
   return { jobId, cost };
 }

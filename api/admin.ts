@@ -3,8 +3,9 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { halfPath, type SheetKind } from '../shared/sheet.js';
 import { refundOverdue, supabaseAnimStore, type AnimRow } from './_lib/animations.js';
 import { admin, must, requireUser, walletTotal } from './_lib/http.js';
-import { readFile, signedUrl, upload, uploadSlot } from './_lib/jobs.js';
+import { readFile, signedUrl, ToolError, upload, uploadSlot } from './_lib/jobs.js';
 import { animationConfig, halfSheet, inspectSheet } from './_lib/sheets.js';
+import { starterList, startStarterPicture, syncStarters } from './_lib/tools/starters.js';
 
 // POST /api/admin (brief 03d): Munzir's animation desk. Only user ids in ADMIN_USER_IDS get in;
 // everyone else gets a plain 404, so the page does not show it exists.
@@ -14,6 +15,8 @@ import { animationConfig, halfSheet, inspectSheet } from './_lib/sheets.js';
 //   { action: 'publish', avatar_id, kind, path, request_id?, name?, cols?, rows?, fps? }
 //        fits again on the server and makes it live: the request turns `ready`, or a new ready row.
 //        A half-size WebP goes beside it (<name>.half.webp, 03p): the room loads that one.
+//   { action: 'starters' }                               the starter objects and their pictures (03y3)
+//   { action: 'starter_picture', key }                   draw a starter once with the object pipeline; poll /api/objects status
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KINDS: SheetKind[] = ['idle', 'walk', 'custom'];
@@ -53,6 +56,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return new Map(rows.map((r) => [r.user_id, r.display_name ?? 'player']));
     };
     const thumb = async (path: string | null | undefined) => (path ? await signedUrl(path).catch(() => null) : null);
+
+    // 03y3: the client asks once whether to show the dev trace
+    if (body.action === 'me') return res.status(200).json({ admin: true });
+
+    if (body.action === 'starters') {
+      await syncStarters();
+      const rows = must(await db.from('ssx_objects').select('id, ref_image_path').eq('source', 'starter'), 'starters') as { id: string; ref_image_path: string | null }[];
+      const made = new Map(rows.map((r) => [r.id, r.ref_image_path]));
+      return res.status(200).json({
+        starters: await Promise.all(
+          starterList().map(async (s) => {
+            const path = made.get(`starter_${s.key}`);
+            return { key: s.key, name: s.name, look: s.look, picture: path ? await thumb(path) : s.picture, made: !!path };
+          }),
+        ),
+      });
+    }
+
+    if (body.action === 'starter_picture') return res.status(200).json(await startStarterPicture(userId, body.key));
 
     if (body.action === 'list') {
       // the refund check runs here too, so overdue requests come back even if the player never returns
@@ -145,6 +167,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(400).json({ error: 'unknown action' });
   } catch (err) {
+    if (err instanceof ToolError) return res.status(err.status).json({ error: err.message });
     console.error('[admin] failed:', err instanceof Error ? err.message : 'unknown');
     return res.status(500).json({ error: 'something broke. try again.' });
   }

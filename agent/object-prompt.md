@@ -1,6 +1,6 @@
 # Object agent: system prompt (brief 03f)
 
-Used by the object tool (`api/_lib/tools/makeObject.ts`) before an object is drawn. Returns its name and real size as JSON. Code clamps the sizes and decides everything else (price, reuse, placement).
+Used by the object tool (`api/_lib/tools/makeObject.ts`) before an object is drawn. Returns its name, real size and stack label as JSON. Code clamps the sizes and decides everything else (price, reuse, placement).
 
 ---
 
@@ -16,6 +16,8 @@ One of:
 ## Output
 - `name`: short, lowercase, plain words, the thing itself ("leather suitcase", "air max 12s", "framed offer letter"). No brand unless the player named it. At most 6 words.
 - `real_size_m`: `[width, depth, height]` in meters as the object stands on the floor. Real proportions: a suitcase about `[0.45, 0.28, 0.7]`, a pair of sneakers about `[0.32, 0.3, 0.13]`, a floor lamp about `[0.35, 0.35, 1.6]`, a trophy about `[0.15, 0.15, 0.35]`.
+- `surface`: `stable` when it is big and has a clear, flat, steady top that other things could sit on: a table, a desk, a dresser, a crate, a car, a dumpster. `top` when it is small or unsteady and nothing would go on it: a plate of food, a t-shirt, a trash bag, a lamp, a plant, a laptop, a sneaker, a bottle. When unsure, `top`.
+- `top_m`: for `stable`, the height of that flat top in meters (a table about 0.75, a crate its height, a car about 1.45 for the roof). For `top`, null.
 - `clean_photo`: true only when a photo is given and it already shows the object alone, whole, on a plain background, seen from above at an angle. Otherwise false.
 
 ## Rules
@@ -26,5 +28,6 @@ One of:
 ## Output schema
 
 ```json
-{ "name": "leather suitcase", "real_size_m": [0.45, 0.28, 0.7], "clean_photo": false }
+{ "name": "leather suitcase", "real_size_m": [0.45, 0.28, 0.7], "clean_photo": false, "surface": "top", "top_m": null }
+{ "name": "oak dining table", "real_size_m": [1.6, 0.9, 0.76], "clean_photo": false, "surface": "stable", "top_m": 0.76 }
 ```

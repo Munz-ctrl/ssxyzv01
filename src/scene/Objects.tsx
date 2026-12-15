@@ -1,6 +1,6 @@
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
-import { BackSide, type CanvasTexture, type Group, LinearFilter, type Mesh, MeshBasicMaterial, ShaderMaterial, SRGBColorSpace, type Texture, TextureLoader } from 'three';
+import { AdditiveBlending, BackSide, type CanvasTexture, type Group, LinearFilter, type Mesh, MeshBasicMaterial, ShaderMaterial, SRGBColorSpace, type Texture, TextureLoader } from 'three';
 import objectsConfig from '../../config/objects.json';
 import { cardSize, fits, footprintCenter, footprintTiles, turnedSize, type Size3 } from '../../shared/objects';
 import type { Edge } from '../../shared/room';
@@ -368,6 +368,109 @@ export function RewardBox({ item, fresh, shadow, onRef }: { item: Drawn; fresh: 
         <boxGeometry args={[BOX, BOX, BOX]} />
         <meshBasicMaterial color="#ffffff" transparent opacity={0.1} depthWrite={false} toneMapped={false} side={BackSide} />
       </mesh>
+    </group>
+  );
+}
+
+// A starter drawn by the room instead of a picture (03y3): the test box (`box`, the 02b cardboard
+// cube) and the glowy hue (`hue`, a soft light orb hovering at chest height). Same behaviour as a
+// card: the pulsing glow, the press flash, floating while its panel is open.
+const HUE_RADIUS = 0.13;
+const HUE_HOVER_M = 0.85;
+const HUE_BOB_M = 0.04;
+
+export function DrawnObject({ item, open, shadow, onRef }: { item: Drawn; open: boolean; shadow: CanvasTexture; onRef: (p: Pickable, mesh: Mesh | null) => void }) {
+  const o = item.object!;
+  const hue = o.look === 'hue';
+  const [cx, cz] = toWorld(footprintCenter(item.tile, o.size, item.rotation));
+  const [w, d, h] = turnedSize(o.size, item.rotation);
+  const body = useRef<Group>(null);
+  const glow = useRef<Mesh>(null);
+  const core = useRef<Mesh>(null);
+  const shade = useRef<Mesh>(null);
+  const lift = useRef(0);
+  const first = useRef(true);
+  const glowWave = useRef(0.5);
+  const invalidate = useThree((s) => s.invalidate);
+
+  useEffect(() => {
+    wake();
+    if (first.current) {
+      first.current = false;
+      invalidate();
+      return;
+    }
+    (open ? liftSound : dropSound)();
+    invalidate();
+  }, [open, invalidate]);
+  useEffect(() => watchAnimation('drawn object float', () => Math.abs((open ? R.float_m : 0) - lift.current) > 1e-3), [open]);
+
+  useFrame((_, delta) => {
+    const target = open ? R.float_m : 0;
+    lift.current += (target - lift.current) * (1 - Math.exp(-FLOAT_RATE * Math.min(delta, 0.1)));
+    if (Math.abs(target - lift.current) < 1e-4) lift.current = target;
+    const now = performance.now();
+    const wv = pulseStep(glowWave.current, now, GLOW_PERIOD_S, delta);
+    glowWave.current = wv.value;
+    const pressed = pressedObject(item.id, now);
+    const wave = Math.max(wv.value, pressed);
+    // the hue bobs with the same wave, so it rests when the room rests (03p)
+    const bob = hue ? (wv.value - 0.5) * 2 * HUE_BOB_M : 0;
+    if (body.current) body.current.position.y = lift.current + bob;
+    if (glow.current) {
+      const m = glow.current.material as MeshBasicMaterial;
+      m.opacity = hue ? 0.18 + 0.22 * wave + 0.25 * pressed : 0.06 + 0.26 * wave + 0.25 * pressed;
+      glow.current.scale.setScalar(hue ? 1 + 0.18 * wave : 1.08 + 0.06 * wave);
+    }
+    if (core.current && hue) (core.current.material as MeshBasicMaterial).opacity = 0.75 + 0.25 * wave;
+    if (shade.current) {
+      const k = lift.current / R.float_m;
+      shade.current.scale.setScalar(1 - 0.25 * k);
+      (shade.current.material as MeshBasicMaterial).opacity = (hue ? 0.14 : 0.32) - 0.08 * k;
+    }
+    if (lift.current !== target || wv.moving || pressed > 0) invalidate();
+  });
+
+  const pick = (m: Mesh | null) => onRef({ id: item.id, kind: 'card', tile: item.tile, tiles: tilesOf(item) }, m);
+  const shadowSize = hue ? 0.55 : Math.max(w, d) * 1.7;
+  const color = o.color ?? '#ffd9a8';
+
+  return (
+    <group position={[cx, 0, cz]}>
+      <mesh ref={shade} rotation-x={-Math.PI / 2} position-y={0.002} renderOrder={0}>
+        <planeGeometry args={[shadowSize, shadowSize]} />
+        <meshBasicMaterial map={shadow} transparent opacity={0.32} depthWrite={false} toneMapped={false} />
+      </mesh>
+      <group ref={body}>
+        {hue ? (
+          <group position-y={HUE_HOVER_M}>
+            {/* the tap target: the whole glow, invisible */}
+            <mesh ref={pick} visible={false}>
+              <sphereGeometry args={[HUE_RADIUS * 2.2, 12, 8]} />
+              <meshBasicMaterial />
+            </mesh>
+            <mesh ref={core} renderOrder={2}>
+              <sphereGeometry args={[HUE_RADIUS, 24, 16]} />
+              <meshBasicMaterial color="#fff6e8" transparent opacity={0.9} depthWrite={false} toneMapped={false} />
+            </mesh>
+            <mesh ref={glow} renderOrder={3}>
+              <sphereGeometry args={[HUE_RADIUS * 2, 24, 16]} />
+              <meshBasicMaterial color={color} transparent opacity={0.3} depthWrite={false} toneMapped={false} blending={AdditiveBlending} />
+            </mesh>
+          </group>
+        ) : (
+          <>
+            <mesh ref={pick} position-y={h / 2}>
+              <boxGeometry args={[w, h, d]} />
+              <meshLambertMaterial color="#c49a6c" />
+            </mesh>
+            <mesh ref={glow} position-y={h / 2} renderOrder={2}>
+              <boxGeometry args={[w, h, d]} />
+              <meshBasicMaterial color="#ffffff" transparent opacity={0.1} depthWrite={false} toneMapped={false} side={BackSide} />
+            </mesh>
+          </>
+        )}
+      </group>
     </group>
   );
 }

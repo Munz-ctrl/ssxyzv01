@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import cubeRules from '../../config/cubes.json';
+import objectsConfig from '../../config/objects.json';
 import { edgeId, type Edge, type Room, type SurfaceTarget, type WallOp } from '../../shared/room';
 import { isLive, ITEM_PRICE, PRESETS, type InputPhoto } from '../lib/data';
 import type { Tile } from '../../shared/walk';
@@ -14,7 +15,10 @@ const PROMPT_MAX = 160;
 export type Selection = Edge | 'floor' | null;
 
 export type SurfaceChoice = { preset: string } | { prompt: string } | { photo: File };
-export type ObjectChoice = { prompt: string } | { photo: InputPhoto };
+export type ObjectChoice = { prompt: string } | { photo: InputPhoto } | { starter: string };
+
+// The free starter objects (03y3), shown above the sheet's options.
+const STARTERS = objectsConfig.starters.list as { key: string; name: string; picture: string }[];
 
 interface Props {
   room: Room;
@@ -150,6 +154,17 @@ function ObjectSheet({ wallet, onClose, onMake }: { wallet: number; onClose: () 
     }
   }
 
+  // a starter goes on the tile at once, free
+  async function place(key: string) {
+    if (sending) return;
+    setSending(true);
+    try {
+      await onMake({ starter: key });
+    } finally {
+      setSending(false);
+    }
+  }
+
   const choose = (list: FileList | null, camera: boolean) => {
     const file = list?.[0];
     if (file) setPhoto({ file, live: isLive(file, camera) });
@@ -160,6 +175,14 @@ function ObjectSheet({ wallet, onClose, onMake }: { wallet: number; onClose: () 
       <div className="panel-head">
         <span>add an object here</span>
         <CloseX onClose={onClose} />
+      </div>
+      <div className="belt starters" aria-label="free objects">
+        {STARTERS.map((s) => (
+          <button key={s.key} className="belt-item starter" disabled={sending} onClick={() => void place(s.key)} aria-label={`${s.name}, free`}>
+            <img src={s.picture} alt="" />
+            <span className="starter-name">{s.name}</span>
+          </button>
+        ))}
       </div>
       <div className="row">
         <input
@@ -184,7 +207,7 @@ function ObjectSheet({ wallet, onClose, onMake }: { wallet: number; onClose: () 
       <p className="empty">
         {photo ? (
           <>
-            {photo.live ? 'taken now: it goes in real and verified. ' : 'from your library: it goes in real. '}
+            {photo.live ? 'taken now: it goes in real and verified. ' : 'from your library: it goes in imagined. only a photo taken now makes it real. '}
             <button className="link" onClick={() => setPhoto(null)}>
               [ drop photo ]
             </button>

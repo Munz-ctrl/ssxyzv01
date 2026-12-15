@@ -43,16 +43,15 @@ export type { ScenePick };
 import { EXPOSURE, getSun, setSun, type Sun, SUN_DEFAULT, subscribeSun, sunDirection } from './light';
 import { setLook, surfaceMaterial } from './surfaceMaterial';
 import { pressDown, pressLevel, pressUp, press, wake, type PressTarget } from './activity';
-import { ClickableBox, PlayerShadow, PlayerSprite, type Sheets, TEST_ID, Walker } from './Player';
+import { PlayerShadow, PlayerSprite, type Sheets, Walker } from './Player';
 import { cutKey, useTexture, Walls } from './Walls';
-import { type Drawn, dropTile, ObjectCard, opaqueAt, type Pickable, pictureUv, RewardBox, tilesOf } from './Objects';
+import { type Drawn, DrawnObject, dropTile, ObjectCard, opaqueAt, type Pickable, pictureUv, RewardBox, tilesOf } from './Objects';
 
 // New players stand in the room as the placeholder until they make their own avatar.
 const PRESETS_DIR = '/avatars/';
 const PLACEHOLDER = `${PRESETS_DIR}avatar_00_placeholdermaniquin.png`;
 const PLACEHOLDER_HEIGHT_M = 1.8;
 const PLAYER_TILE = anim.start_tile as Tile;
-const TEST_OBJECT = anim.test_object as unknown as { name: string; tile: Tile; size_m: number } | null;
 const BUBBLE_GAP_M = 0.15;
 const CAMERA_DISTANCE = 50;
 const FLOOR_SIZE = 200;
@@ -105,8 +104,6 @@ interface SceneProps {
   working?: boolean; // an avatar is being made
   onHoldEdit?: () => void; // a 3 s hold on the room enters edit mode; missing = holds do nothing
   sheets?: Sheets; // idle / walk sprite sheets for the avatar (03d); none = the still PNG and the glitch move
-  onOpen?: (name: string) => void; // the avatar reached a clickable object it was sent to
-  opened?: string | null; // the object whose panel is open: it floats (03y)
   onAvatar?: (open: boolean) => void; // the avatar was tapped: zoomed in (open My Avatar) or back out (03d2)
   avatarOpen?: boolean; // My Avatar is open; when it closes the camera eases back out
   onCloseObject?: () => void; // the avatar walked away from the open object
@@ -131,7 +128,6 @@ interface HoldRing {
 type Hit =
   | { kind: 'avatar' }
   | { kind: 'object'; pick: Pickable }
-  | { kind: 'test' }
   | { kind: 'floor'; tile: Tile }
   | { kind: 'place'; tile: Tile | null }
   | { kind: 'edit'; pick: ScenePick; tile?: Tile | null }
@@ -164,8 +160,6 @@ function Scene({
   working = false,
   onHoldEdit,
   sheets = NO_SHEETS,
-  onOpen,
-  opened = null,
   onCloseObject,
   onAvatar,
   avatarOpen = false,
@@ -207,7 +201,6 @@ function Scene({
     setCutAt(walker.tile);
   }, [roomData, walker]);
   const [canWalk, setCanWalk] = useState(false); // the walk sheet has loaded (03p)
-  const testBox = useRef<Mesh | null>(null);
   useEffect(() => {
     wake();
     if (PERF) (window as unknown as { __walker: Walker }).__walker = walker;
@@ -250,7 +243,7 @@ function Scene({
     wasBoxed.current = new Set(boxIds);
   }, [objects]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const items: Tile[] = [...(TEST_OBJECT ? [TEST_OBJECT.tile] : []), ...boxes.map((b) => b.tile), ...objectTiles];
+  const items: Tile[] = [...boxes.map((b) => b.tile), ...objectTiles];
   const viewport = useSyncExternalStore(subscribeViewport, viewportKey);
   const walkGrid: Grid = useMemo(() => {
     const [w, h] = viewport.split('x').map(Number);
@@ -294,7 +287,7 @@ function Scene({
   // An open object's panel closes once the avatar is more than 2 tiles from its footprint (03f,
   // 03y). Checked in the frame loop as it walks (03p), not by re-rendering on every tile.
   const openTiles = openObject ? drawn.find((d) => d.id === openObject) : undefined;
-  const reachKey = openTiles ? tilesOf(openTiles).map(tileKey).join('|') : opened && TEST_OBJECT && opened === TEST_OBJECT.name ? tileKey(TEST_OBJECT.tile) : '';
+  const reachKey = openTiles ? tilesOf(openTiles).map(tileKey).join('|') : '';
   const reach = useMemo(() => (reachKey ? reachKey.split('|').map((k) => k.split(',').map(Number) as Tile) : null), [reachKey]);
   const away = useCallback(() => closeObject.current?.(), []);
 
@@ -320,8 +313,6 @@ function Scene({
               walker={walker}
               walkGrid={walkGrid}
               canWalk={canWalk}
-              testBox={testBox}
-              onOpen={(name) => onOpen?.(name)}
               onAvatar={(open) => onAvatar?.(open)}
               pickables={pickables}
               onObject={(id) => onObject?.(id)}
@@ -347,13 +338,14 @@ function Scene({
               <Suspense fallback={null}>
                 <PlayerSprite key={url} url={url} sheets={usingPreset ? NO_SHEETS : sheets} walker={walker} onWalk={setCanWalk} />
               </Suspense>
-              {TEST_OBJECT && <ClickableBox tile={TEST_OBJECT.tile} size={TEST_OBJECT.size_m} shadow={softShadow()} open={opened === TEST_OBJECT.name} onRef={(m) => (testBox.current = m)} />}
               {boxes.map((b) => (
                 <DropBox key={b.id} tile={b.tile} />
               ))}
               {drawn.map((o) =>
                 o.state === 'boxed' ? (
                   <RewardBox key={`box-${o.id}`} item={o} fresh={!knownBoxes.current?.has(o.id)} shadow={softShadow()} onRef={registerPick} />
+                ) : o.object!.look !== 'card' ? (
+                  <DrawnObject key={`obj-${o.id}`} item={o} open={openObject === o.id} shadow={softShadow()} onRef={registerPick} />
                 ) : (
                   <Suspense key={`obj-${o.id}`} fallback={null}>
                     <ObjectCard item={o} open={openObject === o.id} pop={wasBoxed.current.has(o.id)} shadow={softShadow()} onRef={registerPick} />
@@ -550,8 +542,6 @@ function Gestures({
   walker,
   walkGrid,
   canWalk,
-  testBox,
-  onOpen,
   onAvatar,
   pickables,
   onObject,
@@ -569,8 +559,6 @@ function Gestures({
   walker: Walker;
   walkGrid: Grid;
   canWalk: boolean;
-  testBox: React.RefObject<Mesh | null>;
-  onOpen: (name: string) => void;
   onAvatar: (open: boolean) => void;
   pickables: Map<string, { pick: Pickable; mesh: Mesh }>;
   onObject: (id: string) => void;
@@ -587,8 +575,8 @@ function Gestures({
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
-  const latest = useRef({ editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen, onAvatar, onObject, onBox, placing, onPlaceAt });
-  latest.current = { editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onOpen, onAvatar, onObject, onBox, placing, onPlaceAt };
+  const latest = useRef({ editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onAvatar, onObject, onBox, placing, onPlaceAt });
+  latest.current = { editing, onPick, onHold, onRing, headM, size, walkGrid, canWalk, onAvatar, onObject, onBox, placing, onPlaceAt };
 
   useEffect(() => {
     const el = gl.domElement;
@@ -808,10 +796,6 @@ function Gestures({
           }
           return { kind: 'object', pick };
         }
-        // the test box
-        const box = testBox.current;
-        const boxHit = box && TEST_OBJECT ? raycaster.intersectObject(box, false)[0] : undefined;
-        if (boxHit && boxHit.distance <= floorT + 1e-6 && TEST_OBJECT) return { kind: 'test' };
         return tile ? { kind: 'floor', tile } : { kind: 'none' };
       }
 
@@ -832,14 +816,13 @@ function Gestures({
     function feedbackOf(hit: Hit): PressTarget | null {
       if (hit.kind === 'avatar') return { kind: 'avatar' };
       if (hit.kind === 'object') return { kind: 'object', id: hit.pick.id, tiles: hit.pick.tiles };
-      if (hit.kind === 'test' && TEST_OBJECT) return { kind: 'object', id: TEST_ID, tiles: [TEST_OBJECT.tile] };
       if (hit.kind === 'floor') return { kind: 'tile', tiles: [hit.tile] };
       if ((hit.kind === 'place' || hit.kind === 'edit') && hit.tile) return { kind: 'tile', tiles: [hit.tile] };
       return null;
     }
 
     function act(hit: Hit) {
-      const { editing, onPick, headM, walkGrid, canWalk, onOpen, onAvatar, onObject, onBox, onPlaceAt } = latest.current;
+      const { editing, onPick, headM, walkGrid, canWalk, onAvatar, onObject, onBox, onPlaceAt } = latest.current;
       const player = walker.pos;
       const f = frame();
 
@@ -877,14 +860,6 @@ function Gestures({
         invalidate();
         return;
       }
-      if (hit.kind === 'test' && TEST_OBJECT) {
-        // a clickable object: walk (or glitch) beside it, face it, open it
-        tapSound();
-        view.follow = true;
-        walker.goBeside(walkGrid, TEST_OBJECT.tile, canWalk, () => onOpen(TEST_OBJECT.name));
-        invalidate();
-        return;
-      }
       if (hit.kind === 'floor') {
         // the floor: move there (a blocked or walled-off tile sends it to the nearest free one)
         view.follow = true;
@@ -913,7 +888,7 @@ function Gestures({
       el.removeEventListener('pointercancel', up);
       el.removeEventListener('wheel', wheel);
     };
-  }, [gl, camera, view, walls, invalidate, walker, testBox, pickables]);
+  }, [gl, camera, view, walls, invalidate, walker, pickables]);
 
   return null;
 }

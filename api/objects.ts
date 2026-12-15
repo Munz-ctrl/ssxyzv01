@@ -11,7 +11,9 @@ import {
   objectAction,
   placeFromMemory,
   type ObjectAction,
+  realityOf,
 } from './_lib/tools/makeObject.js';
+import { giveStarters, placeStarter } from './_lib/tools/starters.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PHOTO = /^[0-9a-f-]{36}\/(object|dump)-photos\/[0-9a-f-]{36}\.jpg$/i;
@@ -31,6 +33,7 @@ function readTile(v: unknown): Tile | null {
 //   from_memory { memory_id }                        -> { job_id, cost } | { room_object_id }  a possessions entry
 //   status      { job_id }                           -> the job, advanced one step
 //   act         { id, do, tile? }                    -> drop | move | rotate | store | place | remove | open
+//   starter     { key, tile }                        -> { room_object_id }  a free starter from the belt (03y3)
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const userId = await requireUser(req, res);
@@ -39,7 +42,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     switch (body.action) {
       case 'list':
+        // the defaults every player gets once (03y3): a failure here never hides the room
+        await giveStarters(userId).catch((err) => {
+          if ((err as { code?: string }).code === '42703' || (err as { code?: string }).code === 'PGRST204') throw err;
+          console.error('[objects] starters failed:', err instanceof Error ? err.message.slice(0, 200) : 'unknown');
+        });
         return res.status(200).json(await listObjects(userId));
+
+      case 'starter':
+        return res.status(200).json(await placeStarter(userId, body.key, readTile(body.tile)));
 
       case 'prepare': {
         const slot = await uploadSlot(`${userId}/object-photos/${randomUUID()}.jpg`);
@@ -59,8 +70,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           request: typeof body.prompt === 'string' ? body.prompt : undefined,
           photoPath,
           live: body.live === true,
-          // a photo is of something the player has; typed ones are imagined
-          reality: photoPath ? 'real' : 'imagined',
+          reality: realityOf(photoPath, body.live === true),
           tile: readTile(body.tile),
         });
         return res.status(200).json({ job_id: jobId, cost });
@@ -78,7 +88,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           request: dump.raw_text.slice(0, 200),
           photoPath: dump.media_path,
           live: dump.client_meta?.live_photo === true,
-          reality: 'real',
+          reality: realityOf(dump.media_path, dump.client_meta?.live_photo === true),
           sourceDumpId: dump.id,
         });
         return res.status(200).json({ job_id: jobId, cost });
