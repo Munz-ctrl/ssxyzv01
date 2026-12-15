@@ -1,10 +1,24 @@
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
-import { BackSide, type CanvasTexture, type Group, LinearFilter, type Mesh, MeshBasicMaterial, ShaderMaterial, SRGBColorSpace, type Texture, TextureLoader } from 'three';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BackSide,
+  CanvasTexture,
+  type Group,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  type Mesh,
+  MeshBasicMaterial,
+  ShaderMaterial,
+  SRGBColorSpace,
+  type Texture,
+  TextureLoader,
+} from 'three';
 import anim from '../../config/animation.json';
 import { frameAt, framePlane, frameUv, type Fit } from '../../shared/sheet';
 import { along, besideTile, destination, facing4, facing8, findPath, smoothPath, tileAt, type Facing4, type Facing8, type Grid, type Point, type Tile } from '../../shared/walk';
 import { arrive as arriveSound, drop as dropSound, glitch as glitchSound, lift as liftSound, walkStart } from '../lib/sfx';
+import { watchAnimation } from '../lib/perf';
+import { isAwake, pressedAvatar, pressedObject, pulseStep, wake } from './activity';
 import { AVATAR, avatarPlane, project, ROOM, tileCenter, YAW } from './camera';
 
 // The player in the room (brief 03d): where it stands, how it gets somewhere, and how it looks
@@ -20,6 +34,7 @@ export interface Sheet {
   rows: number;
   fps: number;
   fit: Fit;
+  pad?: number; // 03p: clear px around each frame in this file (the half-size WebP has some); 0 = none
 }
 
 export interface Sheets {
@@ -198,7 +213,9 @@ function spriteMaterial(map: Texture) {
       map: { value: map },
       uvOffset: { value: [0, 0] },
       uvRepeat: { value: [1, 1] },
-      texel: { value: [1 / 800, 1 / 1000] }, // one texel, in cell uv
+      texel: { value: [1 / 800, 1 / 1000] }, // one texel, in frame uv
+      pad: { value: [0, 0] }, // the clear border around each frame, in cell uv (03p)
+      premult: { value: 0 }, // 1 = the texture holds premultiplied color (mipmapped sheets)
       outline: { value: 0 }, // 0 = none, 1 = full stroke
       glitch: { value: 0 },
       seed: { value: 0 },
@@ -216,6 +233,8 @@ function spriteMaterial(map: Texture) {
       uniform vec2 uvOffset;
       uniform vec2 uvRepeat;
       uniform vec2 texel;
+      uniform vec2 pad;
+      uniform float premult;
       uniform float outline;
       uniform float glitch;
       uniform float seed;
@@ -225,7 +244,9 @@ function spriteMaterial(map: Texture) {
       vec4 cell(vec2 uv) {
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
         vec2 inset = clamp(uv, texel * 0.5, 1.0 - texel * 0.5);
-        return texture2D(map, uvOffset + inset * uvRepeat);
+        vec4 t = texture2D(map, uvOffset + (pad + inset * (1.0 - 2.0 * pad)) * uvRepeat);
+        if (premult > 0.5) t.rgb /= max(t.a, 1e-4);
+        return t;
       }
       void main() {
         vec2 uv = vUv;
@@ -262,8 +283,7 @@ function spriteMaterial(map: Texture) {
   });
 }
 
-// No mipmaps: a smaller mip level would mix in pixels from the next frame of a sheet (and the
-// clear border of a PNG), which showed as faint lines around the avatar.
+// The still PNG: no mipmaps, a smaller level would mix in its clear border (faint lines).
 function useSheetTexture(url: string) {
   const t = useLoader(TextureLoader, url);
   if (t.generateMipmaps || t.colorSpace !== SRGBColorSpace) {
@@ -275,53 +295,143 @@ function useSheetTexture(url: string) {
   return t;
 }
 
+// A sprite sheet, loaded in the background (03p): the room never waits for it, and the walk sheet
+// only starts once the room is up. Never bigger than the GPU allows (a smaller copy instead). A
+// sheet with clear padding between frames gets mipmaps (no shimmer on a small avatar), with
+// premultiplied color so the smaller levels do not darken the edges.
+const sheetCache = new Map<string, Promise<Texture>>();
+function loadSheet(url: string, maxSize: number, mipmaps: boolean): Promise<Texture> {
+  const key = `${url}|${maxSize}|${mipmaps}`;
+  let hit = sheetCache.get(key);
+  if (!hit) {
+    hit = new TextureLoader().loadAsync(url).then((t) => {
+      const img = t.image as HTMLImageElement;
+      const k = Math.min(1, maxSize / Math.max(img.width, img.height));
+      let tex: Texture = t;
+      if (k < 1) {
+        const c = document.createElement('canvas');
+        c.width = Math.floor(img.width * k);
+        c.height = Math.floor(img.height * k);
+        c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+        t.dispose();
+        tex = new CanvasTexture(c);
+      }
+      tex.userData.scale = k; // the frames' padding shrank with it
+      tex.colorSpace = SRGBColorSpace;
+      tex.generateMipmaps = mipmaps;
+      tex.minFilter = mipmaps ? LinearMipmapLinearFilter : LinearFilter;
+      tex.premultiplyAlpha = mipmaps;
+      tex.needsUpdate = true;
+      return tex;
+    });
+    hit.catch(() => sheetCache.delete(key));
+    sheetCache.set(key, hit);
+  }
+  return hit;
+}
+
+function useLazySheet(sheet: Sheet | undefined, start: boolean): Texture | null {
+  const maxSize = useThree((s) => s.gl.capabilities.maxTextureSize);
+  const invalidate = useThree((s) => s.invalidate);
+  const [tex, setTex] = useState<{ url: string; t: Texture } | null>(null);
+  const url = sheet?.url;
+  const mipmaps = (sheet?.pad ?? 0) > 0;
+  useEffect(() => {
+    if (!url || !start) return;
+    let live = true;
+    loadSheet(url, maxSize, mipmaps)
+      .then((t) => {
+        if (!live) return;
+        setTex({ url, t });
+        invalidate();
+      })
+      .catch(() => {}); // the still PNG and the glitch move stay
+    return () => {
+      live = false;
+    };
+  }, [url, start, maxSize, mipmaps, invalidate]);
+  return tex && tex.url === url ? tex.t : null;
+}
+
 const OUTLINE_IN = 6; // how fast the outline eases in and out, per second
-const texelOf = (t: Texture, cols = 1, rows = 1): [number, number] => {
+const OUTLINE_PERIOD_MS = 420 * 2 * Math.PI;
+// one texel in frame uv, and the clear border around a frame in cell uv
+const cellOf = (t: Texture, cols = 1, rows = 1, pad = 0) => {
   const img = t.image as { width?: number; height?: number } | undefined;
-  return [cols / (img?.width || 800), rows / (img?.height || 1000)];
+  const [cw, ch] = [(img?.width || 800) / cols, (img?.height || 1000) / rows];
+  pad *= (t.userData.scale as number | undefined) ?? 1;
+  // a sheet drawn smaller than its file (the GPU size cap) keeps the same share of padding
+  return { texel: [1 / Math.max(1, cw - 2 * pad), 1 / Math.max(1, ch - 2 * pad)] as [number, number], pad: [pad / cw, pad / ch] as [number, number] };
 };
 
 const STILL = avatarPlane();
 // a faster walk plays the sheet faster, so the feet keep pace with the floor (03y2)
 const WALK_PLAYBACK = anim.walk.speed_m_per_s / anim.walk.sheet_speed_m_per_s;
 
-// The avatar: the still PNG, or the idle / walk sheet when there is one. Feet on the walker.
-export function PlayerSprite({ url, sheets, walker }: { url: string; sheets: Sheets; walker: Walker }) {
+// The avatar: the still PNG, or the idle / walk sheet once it has loaded. Feet on the walker.
+// `onWalk`: whether the walk sheet is ready (until then a move glitches).
+export function PlayerSprite({ url, sheets, walker, onWalk }: { url: string; sheets: Sheets; walker: Walker; onWalk?: (ready: boolean) => void }) {
   const still = useSheetTexture(url);
-  const idleTex = useSheetTexture(sheets.idle?.url ?? url);
-  const walkTex = useSheetTexture(sheets.walk?.url ?? url);
+  // the walk sheet waits until the room has drawn and the browser is idle (03p)
+  const [roomUp, setRoomUp] = useState(false);
+  useEffect(() => {
+    const ric = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 300));
+    const cancel = window.cancelIdleCallback ?? window.clearTimeout;
+    const id = ric(() => setRoomUp(true));
+    return () => cancel(id);
+  }, []);
+  const idleTex = useLazySheet(sheets.idle, true);
+  const walkTex = useLazySheet(sheets.walk, roomUp);
+  const walkReady = !!sheets.walk && !!walkTex;
+  const reportWalk = useRef(onWalk);
+  reportWalk.current = onWalk;
+  useEffect(() => reportWalk.current?.(walkReady), [walkReady]);
   const material = useMemo(() => spriteMaterial(still), [still]);
   useEffect(() => () => material.dispose(), [material]);
   const group = useRef<Group>(null);
   const mesh = useRef<Mesh>(null);
   const invalidate = useThree((s) => s.invalidate);
   const outline = useRef(0);
+  const glowWave = useRef(0.5);
+  const nextIdle = useRef(0);
+  useEffect(() => watchAnimation('walk', () => walker.moving || walker.settle !== null), [walker]);
+  useEffect(() => () => window.clearTimeout(nextIdle.current), []);
 
   useFrame((_, delta) => {
     const now = performance.now();
     const busy = walker.step(Math.min(delta, 1 / 20), now);
-    // focused: a soft white stroke on the cutout, gently pulsing; none when idle
+    if (busy) wake(now);
+    // focused: a soft white stroke on the cutout, gently pulsing while the room is awake; a press
+    // on the avatar shows it at once (03p)
     const want = walker.selected ? 1 : 0;
     outline.current += Math.sign(want - outline.current) * Math.min(Math.abs(want - outline.current), OUTLINE_IN * Math.min(delta, 0.1));
-    const pulse = outline.current * (0.7 + 0.3 * Math.sin(now / 420));
+    const pressed = pressedAvatar(now);
+    const wave = pulseStep(glowWave.current, now, OUTLINE_PERIOD_MS / 1000, delta);
+    glowWave.current = wave.value;
+    const pulse = Math.max(outline.current * (0.7 + 0.3 * (wave.value * 2 - 1)), pressed * 0.9);
+    const outlineMoving = outline.current !== want || (outline.current > 0 && wave.moving) || pressed > 0;
     const g = group.current;
     const m = mesh.current;
     if (!g || !m) return;
     g.position.set(walker.pos[0], 0, walker.pos[1]);
 
-    const walking = walker.moving && !!sheets.walk;
-    const sheet = walking ? sheets.walk : sheets.idle;
+    const walking = walker.moving && walkReady;
+    const sheet = walking ? sheets.walk : idleTex ? sheets.idle : undefined;
+    const sheetTex = walking ? walkTex : idleTex;
     const u = material.uniforms;
-    if (sheet) {
+    if (sheet && sheetTex) {
       const rows = walking ? anim.walk.rows : anim.idle.rows;
       const row = Math.max(0, rows.indexOf(walking ? walker.facing8 : walker.facing4));
       const frames = Math.min(sheet.cols, walking ? anim.walk.frames : anim.idle.frames);
       const col = walking ? frameAt(walker.walkT * WALK_PLAYBACK, sheet.fps, frames, false) : frameAt(now / 1000, sheet.fps, frames, anim.idle.ping_pong);
       const uv = frameUv(col, Math.min(row, sheet.rows - 1), sheet.cols, sheet.rows);
-      u.map.value = walking ? walkTex : idleTex;
+      const c = cellOf(sheetTex, sheet.cols, sheet.rows, sheet.pad ?? 0);
+      u.map.value = sheetTex;
       u.uvOffset.value = uv.offset;
       u.uvRepeat.value = uv.repeat;
-      u.texel.value = texelOf(walking ? walkTex : idleTex, sheet.cols, sheet.rows);
+      u.texel.value = c.texel;
+      u.pad.value = c.pad;
+      u.premult.value = sheetTex.premultiplyAlpha ? 1 : 0;
       const p = framePlane(sheet.fit, SPEC, row);
       m.position.set(p.offsetX, p.offsetY, 0);
       m.scale.set(p.width, p.height, 1);
@@ -329,7 +439,9 @@ export function PlayerSprite({ url, sheets, walker }: { url: string; sheets: She
       u.map.value = still;
       u.uvOffset.value = [0, 0];
       u.uvRepeat.value = [1, 1];
-      u.texel.value = texelOf(still);
+      u.texel.value = cellOf(still).texel;
+      u.pad.value = [0, 0];
+      u.premult.value = 0;
       m.position.set(STILL.offsetX, STILL.offsetY, 0);
       m.scale.set(STILL.width, STILL.height, 1);
     }
@@ -338,8 +450,16 @@ export function PlayerSprite({ url, sheets, walker }: { url: string; sheets: She
     u.opacity.value = look.opacity;
     u.seed.value = look.glitch > 0 ? Math.floor(now / 40) % 97 : 0;
     u.outline.value = pulse;
-    // sheets animate all the time; a still avatar only redraws while it moves or is outlined
-    if (busy || sheet || outline.current > 0) invalidate();
+    // A move or the outline easing draws every frame. Standing still, the idle sheet draws only
+    // when its next frame is due, at its own frame rate; a still PNG draws nothing (03p).
+    if (busy || outlineMoving) invalidate();
+    else if (sheet && sheetTex && !nextIdle.current) {
+      const period = 1000 / sheet.fps;
+      nextIdle.current = window.setTimeout(() => {
+        nextIdle.current = 0;
+        invalidate();
+      }, period - (now % period) + 1);
+    }
   });
 
   return (
@@ -376,6 +496,7 @@ export function PlayerShadow({ walker, heightM, texture, opacity }: { walker: Wa
 const FLOAT_M = 0.12;
 const FLOAT_RATE = 7; // per second: how quickly it eases toward its height
 const GLOW_PERIOD_S = 2.4;
+export const TEST_ID = 'test-object'; // the press target id of the test box
 
 export function ClickableBox({ tile, size, shadow, open, onRef }: { tile: Tile; size: number; shadow: CanvasTexture; open: boolean; onRef: (m: Mesh | null) => void }) {
   const [x, z] = tileCenter(...tile);
@@ -384,7 +505,9 @@ export function ClickableBox({ tile, size, shadow, open, onRef }: { tile: Tile; 
   const shade = useRef<Mesh>(null);
   const lift = useRef(0);
   const first = useRef(true);
+  const glowWave = useRef(0.5);
   const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => watchAnimation('test box float', () => Math.abs((open ? FLOAT_M : 0) - lift.current) > 1e-3), [open]);
 
   useEffect(() => {
     if (first.current) {
@@ -392,6 +515,7 @@ export function ClickableBox({ tile, size, shadow, open, onRef }: { tile: Tile; 
       return;
     }
     (open ? liftSound : dropSound)();
+    wake();
     invalidate();
   }, [open, invalidate]);
 
@@ -399,11 +523,14 @@ export function ClickableBox({ tile, size, shadow, open, onRef }: { tile: Tile; 
     const target = open ? FLOAT_M : 0;
     lift.current += (target - lift.current) * (1 - Math.exp(-FLOAT_RATE * Math.min(delta, 0.1)));
     if (Math.abs(target - lift.current) < 1e-4) lift.current = target;
-    const t = performance.now() / 1000;
-    const wave = 0.5 - 0.5 * Math.cos((t / GLOW_PERIOD_S) * Math.PI * 2);
+    const now = performance.now();
+    const w = pulseStep(glowWave.current, now, GLOW_PERIOD_S, delta);
+    glowWave.current = w.value;
+    const pressed = pressedObject(TEST_ID, now);
+    const wave = Math.max(w.value, pressed);
     if (body.current) body.current.position.y = lift.current;
     if (glow.current) {
-      (glow.current.material as MeshBasicMaterial).opacity = 0.06 + 0.26 * wave;
+      (glow.current.material as MeshBasicMaterial).opacity = 0.06 + 0.26 * wave + 0.25 * pressed;
       glow.current.scale.setScalar(1.08 + 0.06 * wave);
     }
     if (shade.current) {
@@ -411,7 +538,8 @@ export function ClickableBox({ tile, size, shadow, open, onRef }: { tile: Tile; 
       shade.current.scale.setScalar(1 - 0.25 * k);
       (shade.current.material as MeshBasicMaterial).opacity = 0.32 - 0.12 * k;
     }
-    invalidate(); // the glow never stops
+    // the glow pulses while the room is awake, then rests (03p)
+    if (lift.current !== target || w.moving || pressed > 0 || isAwake(now)) invalidate();
   });
 
   return (

@@ -1,5 +1,5 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   BoxGeometry,
   CanvasTexture,
@@ -17,6 +17,7 @@ import anim from '../../config/animation.json';
 import { defaultRoom, type Edge, type Room, type WallRun } from '../../shared/room';
 import { makeGrid, tileKey, type Grid, type Tile } from '../../shared/walk';
 import type { PlacedObject } from '../lib/data';
+import { countFrame, countSceneRender, PERF, setFramesAsked, watchAnimation } from '../lib/perf';
 import { holdDone, holdStart, tap as tapSound, thud } from '../lib/sfx';
 import {
   AVATAR,
@@ -41,8 +42,9 @@ import {
 export type { ScenePick };
 import { EXPOSURE, getSun, setSun, type Sun, SUN_DEFAULT, subscribeSun, sunDirection } from './light';
 import { setLook, surfaceMaterial } from './surfaceMaterial';
-import { ClickableBox, PlayerShadow, PlayerSprite, type Sheets, Walker } from './Player';
-import { useTexture, Walls } from './Walls';
+import { pressDown, pressLevel, pressUp, press, wake, type PressTarget } from './activity';
+import { ClickableBox, PlayerShadow, PlayerSprite, type Sheets, TEST_ID, Walker } from './Player';
+import { cutKey, useTexture, Walls } from './Walls';
 import { type Drawn, dropTile, ObjectCard, opaqueAt, type Pickable, pictureUv, RewardBox, tilesOf } from './Objects';
 
 // New players stand in the room as the placeholder until they make their own avatar.
@@ -55,8 +57,8 @@ const BUBBLE_GAP_M = 0.15;
 const CAMERA_DISTANCE = 50;
 const FLOOR_SIZE = 200;
 const EDIT_GRID = 1; // grid line opacity in edit mode
-const TAP_PX = 8;
-const TAP_MS = 450;
+const TAP_PX = 8; // a tap is judged by distance only (03p): any press that moves less is a tap
+const HOLD_SHOWS_MS = MOVES.edit_hold_shows_after_ms; // a press this long becomes a hold: ring and sound start
 const LINE_PICK_PX = 14;
 const AVATAR_TAP = anim.avatar_tap;
 const FOLLOW = anim.follow;
@@ -73,6 +75,11 @@ const subscribeViewport = (cb: () => void) => {
 };
 
 const debugCam = () => new URLSearchParams(window.location.search).get('debug') === 'cam';
+const NO_SHEETS: Sheets = {};
+const NO_TEXTURES: Record<string, string> = {};
+// 03p: phones draw at most 1.75 device px per css px: about a fifth fewer pixels a frame, and side by
+// side with 2 on a 3x screen the difference does not show. Desktops keep 2.
+const MAX_DPR = window.matchMedia('(pointer: coarse)').matches ? 1.75 : 2;
 
 interface Measure {
   k: number;
@@ -115,9 +122,20 @@ interface SceneProps {
 
 interface HoldRing {
   key: number;
+  seconds: number; // what is left of the hold when the ring shows
   x: number; // client px
   y: number;
 }
+
+// What a tap does, decided when the finger goes down (03p).
+type Hit =
+  | { kind: 'avatar' }
+  | { kind: 'object'; pick: Pickable }
+  | { kind: 'test' }
+  | { kind: 'floor'; tile: Tile }
+  | { kind: 'place'; tile: Tile | null }
+  | { kind: 'edit'; pick: ScenePick; tile?: Tile | null }
+  | { kind: 'none' };
 
 // Zoom and pan shared by the camera rig and the gesture handler. Only these ever move.
 class View {
@@ -133,10 +151,10 @@ class View {
   }
 }
 
-export default function Scene({
+function Scene({
   room,
   layout,
-  textures = {},
+  textures = NO_TEXTURES,
   editing = false,
   grid = true,
   selected = null,
@@ -145,7 +163,7 @@ export default function Scene({
   avatarHeight,
   working = false,
   onHoldEdit,
-  sheets = {},
+  sheets = NO_SHEETS,
   onOpen,
   opened = null,
   onCloseObject,
@@ -159,6 +177,7 @@ export default function Scene({
   placing = false,
   onPlaceAt,
 }: SceneProps) {
+  countSceneRender();
   const [ring, setRing] = useState<HoldRing | null>(null);
   const [debug] = useState(debugCam);
   const [measure, setMeasure] = useState<Measure | null>(null);
@@ -171,9 +190,28 @@ export default function Scene({
   const walker = useRef(new Walker(PLAYER_TILE)).current;
   const closeObject = useRef(onCloseObject);
   closeObject.current = onCloseObject;
-  const [playerTile, setPlayerTile] = useState<Tile>(PLAYER_TILE);
-  walker.onTile = setPlayerTile;
+  // 03p: the avatar's tile lives in the walker. React hears about it only when the set of walls
+  // cut away for it changes, so walking does not re-render the scene on every tile.
+  const [cutAt, setCutAt] = useState<Tile>(PLAYER_TILE);
+  const cutNow = useRef<string | null>(null);
+  cutNow.current ??= cutKey(roomData.walls, tileCenter(...cutAt));
+  walker.onTile = (t) => {
+    const key = cutKey(roomData.walls, tileCenter(...t));
+    if (key === cutNow.current) return;
+    cutNow.current = key;
+    setCutAt(t);
+  };
+  useEffect(() => {
+    // new walls: the cutaway is worked out again for where the avatar stands now
+    cutNow.current = cutKey(roomData.walls, tileCenter(...walker.tile));
+    setCutAt(walker.tile);
+  }, [roomData, walker]);
+  const [canWalk, setCanWalk] = useState(false); // the walk sheet has loaded (03p)
   const testBox = useRef<Mesh | null>(null);
+  useEffect(() => {
+    wake();
+    if (PERF) (window as unknown as { __walker: Walker }).__walker = walker;
+  }, [walker]);
 
   // ?debug=cam: cycle through the preset avatars
   const [presets, setPresets] = useState<string[]>([]);
@@ -191,7 +229,7 @@ export default function Scene({
   const headM = usingPreset || !avatarUrl ? PLACEHOLDER_HEIGHT_M : (avatarHeight ?? PLACEHOLDER_HEIGHT_M);
   // preset PNGs carry a hand-made shadow; generated avatars get the 3D one
   const bakedShadow = url.startsWith(PRESETS_DIR);
-  const player = tileCenter(...playerTile); // walls cut away by the tile the avatar stands on
+  const player = useMemo(() => tileCenter(...cutAt), [cutAt]); // walls cut away by the tile the avatar stands on
 
   // objects with a tile: placed ones with their picture, and boxes (03f)
   const drawn = (objects ?? []).filter((o): o is Drawn => !!o.tile && (o.state === 'boxed' || (o.state === 'placed' && !!o.object)));
@@ -218,11 +256,15 @@ export default function Scene({
     const [w, h] = viewport.split('x').map(Number);
     return makeGrid(ROOM.width, ROOM.depth, roomData.walls.map((wall) => wall.edge), [...items, ...offscreenTiles(w, h)]);
   }, [roomData, viewport, items.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
-  const taken = new Set([playerTile, ...items].map((t) => t.join(',')));
-  const free: [number, number][] = [];
-  for (let i = 0; i < ROOM.width; i++) {
-    for (let j = 0; j < ROOM.depth; j++) if (!taken.has(`${i},${j}`)) free.push([i, j]);
-  }
+  // ?debug=cam: the tiles a test box can drop on
+  const freeTiles = () => {
+    const taken = new Set([walker.tile, ...items].map((t) => t.join(',')));
+    const free: [number, number][] = [];
+    for (let i = 0; i < ROOM.width; i++) {
+      for (let j = 0; j < ROOM.depth; j++) if (!taken.has(`${i},${j}`)) free.push([i, j]);
+    }
+    return free;
+  };
 
   // Objects with no tile yet (a reward box that just dropped, an object out of my stuff or just
   // made): set each down near the avatar, once, and tell the server where.
@@ -249,27 +291,19 @@ export default function Scene({
     }
   }, [objects, room, viewport, roomData]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // an open object's panel closes once the avatar is more than 2 tiles from its footprint (03f)
-  useEffect(() => {
-    if (!openObject) return;
-    const o = drawn.find((d) => d.id === openObject);
-    if (!o) return;
-    const near = Math.min(...tilesOf(o).map(([i, j]) => Math.max(Math.abs(playerTile[0] - i), Math.abs(playerTile[1] - j))));
-    if (near > OBJECT_REACH_TILES) closeObject.current?.();
-  }, [openObject, playerTile]); // eslint-disable-line react-hooks/exhaustive-deps
+  // An open object's panel closes once the avatar is more than 2 tiles from its footprint (03f,
+  // 03y). Checked in the frame loop as it walks (03p), not by re-rendering on every tile.
+  const openTiles = openObject ? drawn.find((d) => d.id === openObject) : undefined;
+  const reachKey = openTiles ? tilesOf(openTiles).map(tileKey).join('|') : opened && TEST_OBJECT && opened === TEST_OBJECT.name ? tileKey(TEST_OBJECT.tile) : '';
+  const reach = useMemo(() => (reachKey ? reachKey.split('|').map((k) => k.split(',').map(Number) as Tile) : null), [reachKey]);
+  const away = useCallback(() => closeObject.current?.(), []);
 
   function dropBox() {
+    const free = freeTiles();
     if (!free.length) return;
     const tile = free[Math.floor(Math.random() * free.length)];
     setBoxes((b) => [...b, { id: nextId.current++, tile }]);
   }
-
-  // an open object's panel closes once the avatar is more than 2 tiles away from it (03y)
-  useEffect(() => {
-    if (!opened || !TEST_OBJECT || opened !== TEST_OBJECT.name) return;
-    const [i, j] = TEST_OBJECT.tile;
-    if (Math.max(Math.abs(playerTile[0] - i), Math.abs(playerTile[1] - j)) > OBJECT_REACH_TILES) closeObject.current?.();
-  }, [opened, playerTile]);
 
   const gridOpacity = !grid ? 0 : editing ? EDIT_GRID : FLOOR.grid_opacity;
   const selectedEdge = selected && selected !== 'floor' ? selected : null;
@@ -277,7 +311,7 @@ export default function Scene({
   return (
     <>
       <div className={`scene ${room ? 'live' : ''}`} aria-hidden="true">
-        <Canvas orthographic flat frameloop="demand" dpr={[1, 2]} camera={{ near: 0.1, far: 400 }} gl={{ antialias: true }}>
+        <Canvas orthographic flat frameloop="demand" dpr={[1, MAX_DPR]} camera={{ near: 0.1, far: 400 }} gl={{ antialias: true }}>
           <Rig view={view.current} onMeasure={debug ? setMeasure : undefined} bubble={bubble} walker={walker} headM={headM} follow={room} avatarOpen={avatarOpen} />
           {room && (
             <Gestures
@@ -285,7 +319,7 @@ export default function Scene({
               walls={walls}
               walker={walker}
               walkGrid={walkGrid}
-              canWalk={!!sheets.walk}
+              canWalk={canWalk}
               testBox={testBox}
               onOpen={(name) => onOpen?.(name)}
               onAvatar={(open) => onAvatar?.(open)}
@@ -301,6 +335,9 @@ export default function Scene({
               onRing={setRing}
             />
           )}
+          <FrameCounter />
+          {room && <Reach walker={walker} tiles={reach} onAway={away} />}
+          {room && <PressMark />}
           <SunLights />
           <Floor grid={gridOpacity} url={roomData.floor_texture ? textures[roomData.floor_texture] : undefined} />
           {room && (
@@ -308,7 +345,7 @@ export default function Scene({
               <Walls room={roomData} textures={textures} player={player} grid={gridOpacity} selected={selectedEdge} groupRef={walls} />
               {!bakedShadow && <PlayerShadow walker={walker} heightM={headM} texture={softShadow()} opacity={AVATAR.shadow.opacity} />}
               <Suspense fallback={null}>
-                <PlayerSprite key={url} url={url} sheets={usingPreset ? {} : sheets} walker={walker} />
+                <PlayerSprite key={url} url={url} sheets={usingPreset ? NO_SHEETS : sheets} walker={walker} onWalk={setCanWalk} />
               </Suspense>
               {TEST_OBJECT && <ClickableBox tile={TEST_OBJECT.tile} size={TEST_OBJECT.size_m} shadow={softShadow()} open={opened === TEST_OBJECT.name} onRef={(m) => (testBox.current = m)} />}
               {boxes.map((b) => (
@@ -329,8 +366,8 @@ export default function Scene({
         </Canvas>
       </div>
       {ring && (
-        <svg key={ring.key} className="hold-ring" style={{ left: ring.x, top: ring.y, animationDuration: `${MOVES.edit_hold_seconds}s` }} viewBox="0 0 48 48" aria-hidden="true">
-          <circle cx="24" cy="24" r="20" pathLength={100} style={{ animationDuration: `${MOVES.edit_hold_seconds}s` }} />
+        <svg key={ring.key} className="hold-ring" style={{ left: ring.x, top: ring.y, animationDuration: `${ring.seconds}s` }} viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="24" r="20" pathLength={100} style={{ animationDuration: `${ring.seconds}s` }} />
         </svg>
       )}
       {room && working && (
@@ -350,8 +387,8 @@ export default function Scene({
             </>
           )}
           {room && (
-            <button className="btn" onClick={dropBox} disabled={!free.length}>
-              {free.length ? '[ drop box ]' : '[ room full ]'}
+            <button className="btn" onClick={dropBox}>
+              [ drop box ]
             </button>
           )}
           {room && presets.length > 0 && (
@@ -441,6 +478,7 @@ function Rig({
 
   const headPoint = useMemo(() => new Vector3(), []);
   const followUntil = useRef(0);
+  useEffect(() => watchAnimation('camera', () => view.tween !== null), [view]);
   useFrame((_, delta) => {
     const t = view.tween;
     if (t) {
@@ -555,36 +593,61 @@ function Gestures({
   useEffect(() => {
     const el = gl.domElement;
     const pointers = new Map<number, { x: number; y: number }>();
-    let tap: { x: number; y: number; t: number } | null = null;
+    // the press that may still be a tap: where it went down and what was under it then (03p).
+    // A tap is judged by distance only; there is no time limit except that a press long enough
+    // to become a hold is a hold.
+    let tap: { x: number; y: number; hit: Hit } | null = null;
     let start: { zoom: number; pan: [number, number]; mid: [number, number]; dist: number } | null = null;
     let wheelTimer: ReturnType<typeof setTimeout> | undefined;
-    let hold: { x: number; y: number; timer: ReturnType<typeof setTimeout>; hush: () => void } | null = null;
+    // a hold starts only once the press has lasted HOLD_SHOWS_MS: a normal tap sets nothing up
+    let hold: { x: number; y: number; arm: ReturnType<typeof setTimeout>; fire?: ReturnType<typeof setTimeout>; hush?: () => void } | null = null;
     let held = false; // the hold fired: this touch is used up
     let ringKey = 0;
 
+    const capture = (id: number) => {
+      try {
+        if (!el.hasPointerCapture(id)) el.setPointerCapture(id);
+      } catch {
+        // the pointer is already gone
+      }
+    };
     const cancelHold = () => {
       if (!hold) return;
-      clearTimeout(hold.timer);
-      hold.hush();
+      clearTimeout(hold.arm);
+      if (hold.fire) clearTimeout(hold.fire);
+      if (hold.hush) {
+        hold.hush();
+        latest.current.onRing(null);
+      }
       hold = null;
-      latest.current.onRing(null);
     };
     const startHold = (e: PointerEvent, x: number, y: number) => {
       if (!latest.current.onHold) return;
-      const timer = setTimeout(() => {
-        hold = null;
-        latest.current.onRing(null);
-        const fire = latest.current.onHold;
-        if (!fire) return;
-        held = true;
+      const { clientX, clientY, pointerId } = e;
+      const total = MOVES.edit_hold_seconds * 1000;
+      const arm = setTimeout(() => {
+        if (!hold) return;
+        // the press is now a hold: no longer a tap, the ring and sound show what is left
         tap = null;
-        start = null;
-        holdDone();
-        navigator.vibrate?.(20);
-        fire();
-      }, MOVES.edit_hold_seconds * 1000);
-      hold = { x, y, timer, hush: holdStart(MOVES.edit_hold_seconds) };
-      latest.current.onRing({ key: ++ringKey, x: e.clientX, y: e.clientY });
+        pressUp(false);
+        invalidate();
+        capture(pointerId);
+        const left = (total - HOLD_SHOWS_MS) / 1000;
+        hold.hush = holdStart(left);
+        latest.current.onRing({ key: ++ringKey, x: clientX, y: clientY, seconds: left });
+        hold.fire = setTimeout(() => {
+          hold = null;
+          latest.current.onRing(null);
+          const fire = latest.current.onHold;
+          if (!fire) return;
+          held = true;
+          start = null;
+          holdDone();
+          navigator.vibrate?.(20);
+          fire();
+        }, total - HOLD_SHOWS_MS);
+      }, HOLD_SHOWS_MS);
+      hold = { x, y, arm };
     };
 
     const frame = () => {
@@ -609,15 +672,24 @@ function Gestures({
     };
 
     const down = (e: PointerEvent) => {
-      el.setPointerCapture(e.pointerId);
       const [x, y] = local(e);
       pointers.set(e.pointerId, { x, y });
       view.tween = null;
-      tap = pointers.size === 1 ? { x, y, t: performance.now() } : null;
       if (pointers.size === 1) {
         held = false;
+        // what is under the finger lights up now; the action waits for the release
+        const hit = classify(x, y);
+        tap = { x, y, hit };
+        pressDown(feedbackOf(hit));
         startHold(e, x, y);
-      } else cancelHold(); // a second finger is a pinch
+      } else {
+        // a second finger is a pinch
+        tap = null;
+        pressUp(false);
+        cancelHold();
+        for (const id of pointers.keys()) capture(id);
+      }
+      invalidate();
       baseline();
     };
     const move = (e: PointerEvent) => {
@@ -626,7 +698,13 @@ function Gestures({
       pointers.set(e.pointerId, { x, y });
       if (hold && Math.hypot(x - hold.x, y - hold.y) > MOVES.edit_hold_slop_px) cancelHold();
       if (held) return;
-      if (tap && Math.hypot(x - tap.x, y - tap.y) > TAP_PX) tap = null;
+      if (tap && Math.hypot(x - tap.x, y - tap.y) > TAP_PX) {
+        // a drag: the mark goes, and the finger keeps the room even off the canvas
+        tap = null;
+        pressUp(false);
+        capture(e.pointerId);
+        invalidate();
+      }
       if (tap) return;
       const f = frame();
       const pts = [...pointers.values()];
@@ -653,8 +731,10 @@ function Gestures({
       if (!pointers.has(e.pointerId)) return;
       pointers.delete(e.pointerId);
       cancelHold();
-      const tapped = !!tap && performance.now() - tap.t < TAP_MS;
+      const tapped = e.type === 'pointerup' ? tap : null;
       tap = null;
+      pressUp(!!tapped);
+      invalidate();
       if (held) {
         if (!pointers.size) held = false;
         return;
@@ -662,7 +742,7 @@ function Gestures({
       if (pointers.size) return baseline();
       start = null;
       // a tap may start a move of its own (focus on the avatar); a drag or pinch eases back inside the limits
-      if (tapped) picked(e);
+      if (tapped) act(tapped.hit);
       else settle();
     };
     const wheel = (e: WheelEvent) => {
@@ -677,6 +757,7 @@ function Gestures({
       view.pan = c.pan;
       view.focused = false;
       view.follow = false;
+      wake();
       invalidate();
       clearTimeout(wheelTimer);
       wheelTimer = setTimeout(settle, 120);
@@ -687,10 +768,11 @@ function Gestures({
     const floor = new Plane(new Vector3(0, 1, 0), 0);
     const hitPoint = new Vector3();
 
-    function picked(e: PointerEvent) {
-      const { editing, onPick, headM, size, walkGrid, canWalk, onOpen, onAvatar, onObject, onBox, placing, onPlaceAt } = latest.current;
+    // What a tap at (x, y) would do, worked out when the finger goes down (03p): the same thing
+    // lights up and then happens, even if the camera follows the avatar in between.
+    function classify(x: number, y: number): Hit {
+      const { editing, headM, size, placing } = latest.current;
       const player = walker.pos;
-      const [x, y] = local(e);
       ndc.set((x / size.width) * 2 - 1, -(y / size.height) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
       const ray = raycaster.ray;
@@ -702,13 +784,66 @@ function Gestures({
       const [feetX, feetY] = toPx(new Vector3(player[0], 0, player[1]).project(camera));
       const [, headY] = toPx(new Vector3(player[0], headM, player[1]).project(camera));
       const margin = Math.max(AVATAR_TAP.min_margin_px, AVATAR_TAP.margin_m * camera.zoom); // camera.zoom = screen px per meter
-      const onAvatarSprite = Math.abs(x - feetX) <= AVATAR_TAP.half_width_m * camera.zoom + margin && y <= feetY + margin && y >= headY - margin;
+      if (Math.abs(x - feetX) <= AVATAR_TAP.half_width_m * camera.zoom + margin && y <= feetY + margin && y >= headY - margin) return { kind: 'avatar' };
+
       const wallHit = walls.current ? raycaster.intersectObjects(walls.current.children.filter((c) => c.userData.run), false)[0] : undefined;
       const wallT = wallHit?.distance ?? Infinity;
       const floorHit = ray.intersectPlane(floor, hitPoint);
       const floorT = floorHit ? floorHit.distanceTo(ray.origin) : Infinity;
+      const tile: Tile | null = floorHit ? [Math.floor(floorHit.x + ROOM.width / 2), Math.floor(floorHit.z + ROOM.depth / 2)] : null;
 
-      if (onAvatarSprite) {
+      if (!editing) {
+        // move mode (03f): the next floor tap is where the object goes
+        if (placing) return { kind: 'place', tile };
+        // an object or a reward box (03f): the nearest one under the tap, clear picture corners skipped
+        const hits = raycaster.intersectObjects([...pickables.values()].map((p) => p.mesh), false);
+        for (const h of hits) {
+          const entry = [...pickables.values()].find((p) => p.mesh === h.object);
+          if (!entry) continue;
+          const { pick } = entry;
+          if (pick.kind === 'box' && h.distance > floorT + 1e-6) continue;
+          if (pick.kind === 'card') {
+            const [u, v] = pictureUv(h.uv?.x ?? 0.5, h.uv?.y ?? 0.5, !!pick.flip);
+            if (!opaqueAt(pick.texture, u, v)) continue;
+          }
+          return { kind: 'object', pick };
+        }
+        // the test box
+        const box = testBox.current;
+        const boxHit = box && TEST_OBJECT ? raycaster.intersectObject(box, false)[0] : undefined;
+        if (boxHit && boxHit.distance <= floorT + 1e-6 && TEST_OBJECT) return { kind: 'test' };
+        return tile ? { kind: 'floor', tile } : { kind: 'none' };
+      }
+
+      if (wallHit && wallT <= floorT) {
+        const run = wallHit.object.userData.run as WallRun;
+        const along = run.axis === 'x' ? wallHit.point.x + ROOM_RULES.size[0] / 2 : wallHit.point.z + ROOM_RULES.size[1] / 2;
+        const pos = Math.min(run.to - 1, Math.max(run.from, Math.floor(along)));
+        return { kind: 'edit', pick: { kind: 'edge', edge: run.axis === 'x' ? [pos, run.line, 'x'] : [run.line, pos, 'z'] } };
+      }
+      if (floorHit) {
+        const p = pickOnFloor(floorHit.x, floorHit.z, LINE_PICK_PX / (f.k * view.zoom));
+        return { kind: 'edit', pick: p.kind === 'floor' && tile ? { kind: 'floor', tile } : p, tile: p.kind === 'floor' ? tile : null };
+      }
+      return { kind: 'edit', pick: { kind: 'none' } };
+    }
+
+    // what lights up under the finger
+    function feedbackOf(hit: Hit): PressTarget | null {
+      if (hit.kind === 'avatar') return { kind: 'avatar' };
+      if (hit.kind === 'object') return { kind: 'object', id: hit.pick.id, tiles: hit.pick.tiles };
+      if (hit.kind === 'test' && TEST_OBJECT) return { kind: 'object', id: TEST_ID, tiles: [TEST_OBJECT.tile] };
+      if (hit.kind === 'floor') return { kind: 'tile', tiles: [hit.tile] };
+      if ((hit.kind === 'place' || hit.kind === 'edit') && hit.tile) return { kind: 'tile', tiles: [hit.tile] };
+      return null;
+    }
+
+    function act(hit: Hit) {
+      const { editing, onPick, headM, walkGrid, canWalk, onOpen, onAvatar, onObject, onBox, onPlaceAt } = latest.current;
+      const player = walker.pos;
+      const f = frame();
+
+      if (hit.kind === 'avatar') {
         // tap the avatar: zoom in on it, or back out
         tapSound();
         if (view.focused) {
@@ -726,76 +861,42 @@ function Gestures({
         invalidate();
         return;
       }
-
-      const floorTile = (): Tile | null => (floorHit ? [Math.floor(floorHit.x + ROOM.width / 2), Math.floor(floorHit.z + ROOM.depth / 2)] : null);
-
-      // move mode (03f): the next floor tap is where the object goes
-      if (!editing && placing) {
-        const tile = floorTile();
-        if (tile) onPlaceAt(tile);
+      if (hit.kind === 'edit') return onPick(hit.pick);
+      if (hit.kind === 'place') {
+        if (hit.tile) onPlaceAt(hit.tile);
         return;
       }
-
-      if (!editing) {
-        // an object or a reward box (03f): the nearest one under the tap, clear picture corners skipped
-        const hits = raycaster.intersectObjects([...pickables.values()].map((p) => p.mesh), false);
-        for (const h of hits) {
-          const entry = [...pickables.values()].find((p) => p.mesh === h.object);
-          if (!entry) continue;
-          const { pick } = entry;
-          if (pick.kind === 'box' && h.distance > floorT + 1e-6) continue;
-          if (pick.kind === 'card') {
-            const [u, v] = pictureUv(h.uv?.x ?? 0.5, h.uv?.y ?? 0.5, !!pick.flip);
-            if (!opaqueAt(pick.texture, u, v)) continue;
-          }
-          // walk beside the footprint tile nearest the avatar
-          const target = pick.tiles.reduce((best, t) => (Math.hypot(t[0] - walker.tile[0], t[1] - walker.tile[1]) < Math.hypot(best[0] - walker.tile[0], best[1] - walker.tile[1]) ? t : best), pick.tiles[0] ?? pick.tile);
-          tapSound();
-          view.follow = true;
-          walker.goBeside(walkGrid, target, canWalk, () => (pick.kind === 'box' ? onBox(pick.id) : onObject(pick.id)));
-          invalidate();
-          return;
-        }
+      if (hit.kind === 'object') {
+        // walk beside the footprint tile nearest the avatar
+        const { pick } = hit;
+        const near = (t: Tile) => Math.hypot(t[0] - walker.tile[0], t[1] - walker.tile[1]);
+        const target = pick.tiles.reduce((best, t) => (near(t) < near(best) ? t : best), pick.tiles[0] ?? pick.tile);
+        tapSound();
+        view.follow = true;
+        walker.goBeside(walkGrid, target, canWalk, () => (pick.kind === 'box' ? onBox(pick.id) : onObject(pick.id)));
+        invalidate();
+        return;
+      }
+      if (hit.kind === 'test' && TEST_OBJECT) {
         // a clickable object: walk (or glitch) beside it, face it, open it
-        const box = testBox.current;
-        const boxHit = box && TEST_OBJECT ? raycaster.intersectObject(box, false)[0] : undefined;
-        if (boxHit && boxHit.distance <= floorT + 1e-6 && TEST_OBJECT) {
-          tapSound();
-          view.follow = true;
-          walker.goBeside(walkGrid, TEST_OBJECT.tile, canWalk, () => onOpen(TEST_OBJECT.name));
-          invalidate();
-          return;
-        }
+        tapSound();
+        view.follow = true;
+        walker.goBeside(walkGrid, TEST_OBJECT.tile, canWalk, () => onOpen(TEST_OBJECT.name));
+        invalidate();
+        return;
+      }
+      if (hit.kind === 'floor') {
         // the floor: move there (a blocked or walled-off tile sends it to the nearest free one)
-        if (floorHit) {
-          const tile: Tile = [Math.floor(floorHit.x + ROOM.width / 2), Math.floor(floorHit.z + ROOM.depth / 2)];
-          view.follow = true;
-          walker.go(walkGrid, tile, canWalk);
-          invalidate();
-          return;
-        }
-        if (view.focused || view.zoom > 1.001) {
-          view.focused = false;
-          view.moveTo(1, [0, 0], f.halfW, f.halfH);
-          invalidate();
-        }
+        view.follow = true;
+        walker.go(walkGrid, hit.tile, canWalk);
+        invalidate();
         return;
       }
-
-      if (wallHit && wallT <= floorT) {
-        const run = wallHit.object.userData.run as WallRun;
-        const along = run.axis === 'x' ? wallHit.point.x + ROOM_RULES.size[0] / 2 : wallHit.point.z + ROOM_RULES.size[1] / 2;
-        const pos = Math.min(run.to - 1, Math.max(run.from, Math.floor(along)));
-        onPick({ kind: 'edge', edge: run.axis === 'x' ? [pos, run.line, 'x'] : [run.line, pos, 'z'] });
-        return;
+      if (view.focused || view.zoom > 1.001) {
+        view.focused = false;
+        view.moveTo(1, [0, 0], f.halfW, f.halfH);
+        invalidate();
       }
-      if (floorHit) {
-        const p = pickOnFloor(floorHit.x, floorHit.z, LINE_PICK_PX / (f.k * view.zoom));
-        const tile = floorTile();
-        onPick(p.kind === 'floor' && tile ? { kind: 'floor', tile } : p);
-        return;
-      }
-      onPick({ kind: 'none' });
     }
 
     el.addEventListener('pointerdown', down);
@@ -815,6 +916,53 @@ function Gestures({
   }, [gl, camera, view, walls, invalidate, walker, testBox, pickables]);
 
   return null;
+}
+
+// ?perf=1 counts every frame the canvas draws.
+function FrameCounter() {
+  const get = useThree((s) => s.get);
+  useEffect(() => setFramesAsked(() => get().internal.frames), [get]);
+  useFrame(countFrame);
+  return null;
+}
+
+// An open panel's object: once the walking avatar is more than OBJECT_REACH_TILES from it, the
+// panel closes. Checked on the frames the walk draws anyway (03p).
+function Reach({ walker, tiles, onAway }: { walker: Walker; tiles: Tile[] | null; onAway: () => void }) {
+  useFrame(() => {
+    if (!tiles?.length) return;
+    const [pi, pj] = walker.tile;
+    const near = Math.min(...tiles.map(([i, j]) => Math.max(Math.abs(pi - i), Math.abs(pj - j))));
+    if (near > OBJECT_REACH_TILES) onAway();
+  });
+  return null;
+}
+
+// The floor tile under the finger, lit the moment it touches and fading once it lifts (03p).
+// Objects and the avatar light up themselves (their glow and outline).
+function PressMark() {
+  const mesh = useRef<Mesh>(null);
+  const invalidate = useThree((s) => s.invalidate);
+  useFrame(() => {
+    const m = mesh.current;
+    if (!m) return;
+    const k = pressLevel(performance.now());
+    const t = press.target;
+    const tile = k > 0 && t?.kind === 'tile' ? t.tiles[0] : null;
+    m.visible = !!tile;
+    if (tile) {
+      const [x, z] = tileCenter(...tile);
+      m.position.set(x, 0.004, z);
+      (m.material as MeshBasicMaterial).opacity = 0.38 * k;
+    }
+    if (k > 0) invalidate();
+  });
+  return (
+    <mesh ref={mesh} rotation-x={-Math.PI / 2} renderOrder={-1} visible={false}>
+      <planeGeometry args={[0.92, 0.92]} />
+      <meshBasicMaterial color="#ffffff" transparent opacity={0} depthWrite={false} toneMapped={false} />
+    </mesh>
+  );
 }
 
 // three's own lights (the dropped boxes use them) follow the same sun as the surface shaders.
@@ -968,3 +1116,7 @@ function DebugShapes() {
     </>
   );
 }
+
+// Memoised (03p): a panel opening, the HUD counting up or a memory edit re-render App, not the
+// room. App passes stable props for that.
+export default memo(Scene);

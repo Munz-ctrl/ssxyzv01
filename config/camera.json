@@ -23,6 +23,8 @@
     "ease_seconds": 0.6,
     "edit_hold_seconds": 3,
     "edit_hold_slop_px": 10,
+    "edit_hold_shows_after_ms": 800,
+    "tap_note": "A tap is judged by distance only (03p): a press that moves less than 8 px is a tap however slow. Past edit_hold_shows_after_ms (only where a hold does something) the ring and hold sound start and the press is a hold instead.",
     "hold_note": "Press and hold the room this long (not moving more than the slop) to enter edit mode.",
     "my_avatar_frame": {
       "portrait": [0.5, 0.62],

@@ -58,24 +58,36 @@ interface WallsProps {
 // never hides the avatar (its real height stays in the data and goes to the bake). Since the player
 // walks (03d) that means in front of the player along the wall's own facing, not just nearer the
 // camera: a wall beside or behind the avatar (the back walls, when it stands in the corner) stays up.
+export function isCut(w: Wall, player: [number, number]): boolean {
+  const [[x1, z1], [x2, z2]] = edgeEnds(w.edge);
+  const inFront = w.edge[2] === 'x' ? (z1 - player[1]) * CDZ > 1e-6 : (x1 - player[0]) * CDX > 1e-6;
+  return inFront && depthOf((x1 + x2) / 2, (z1 + z2) / 2) > depthOf(...player) + 1e-6;
+}
+
+// The walls cut down for a player standing here, as one string. The scene re-renders the walls
+// only when this changes, not on every tile walked (03p).
+export const cutKey = (walls: Wall[], player: [number, number]) =>
+  walls
+    .filter((w) => isCut(w, player))
+    .map((w) => w.edge.join(','))
+    .join('|');
+
 export function Walls({ room, textures, player, grid, selected, groupRef }: WallsProps) {
   const size = useThree((s) => s.size);
   const dpr = useThree((s) => s.viewport.dpr);
   const topM = size.height / 2 / pxPerMeter(size.width, size.height);
-  const playerDepth = depthOf(...player);
+  const [px, pz] = player;
 
-  const cut = (w: Wall) => {
-    const [[x1, z1], [x2, z2]] = edgeEnds(w.edge);
-    const inFront = w.edge[2] === 'x' ? (z1 - player[1]) * CDZ > 1e-6 : (x1 - player[0]) * CDX > 1e-6;
-    return inFront && depthOf((x1 + x2) / 2, (z1 + z2) / 2) > playerDepth + 1e-6;
-  };
-  const textureOf = (w: Wall) => w.texture ?? room.wall_texture;
-  const runs = wallRuns(room.walls, (w) => ({ height: cut(w) ? ROOM.cutawayHeight : w.height, texture: textureOf(w) }));
-  const heights = runs.map((run) => (run.height === 'backdrop' ? backdropHeight(runEnds(run), topM) : run.height));
-  const ext = runExtents(runs, heights);
+  // runs, heights and corner extents only change with the walls, the cutaway or the frame height
+  const { runs, heights, ext, cut } = useMemo(() => {
+    const cut = (w: Wall) => isCut(w, [px, pz]);
+    const runs = wallRuns(room.walls, (w) => ({ height: cut(w) ? ROOM.cutawayHeight : w.height, texture: w.texture ?? room.wall_texture }));
+    const heights = runs.map((run) => (run.height === 'backdrop' ? backdropHeight(runEnds(run), topM) : run.height));
+    return { runs, heights, ext: runExtents(runs, heights), cut };
+  }, [room.walls, room.wall_texture, px, pz, topM]);
 
   // one material per texture (or none), shared by every run that uses it
-  const refs = [...new Set(runs.map((r) => r.texture ?? ''))];
+  const refs = useMemo(() => [...new Set(runs.map((r) => r.texture ?? ''))], [runs]);
   const materials = useRef(new Map<string, ShaderMaterial>());
   for (const ref of refs) {
     if (!materials.current.has(ref)) materials.current.set(ref, surfaceMaterial({ color: ROOM.wallColor, grid, lit: true }));

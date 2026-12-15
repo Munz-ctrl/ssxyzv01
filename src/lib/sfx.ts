@@ -28,13 +28,47 @@ export function setSoundOn(next: boolean) {
 
 // The context is created on the first touch anywhere (the room canvas too, brief 03y), because
 // iOS needs a user gesture; a context the system suspended (app switch, call) resumes on the next one.
+// 03p: that first touch also plays one silent sample and makes the noise buffers, so the first real
+// sound (on the release, a moment later) starts at once instead of waiting for the audio to wake.
 export function unlock() {
   try {
+    const fresh = !ctx;
     ctx ??= new AudioContext();
     if (ctx.state !== 'running') void ctx.resume();
+    if (fresh) {
+      const src = ctx.createBufferSource();
+      src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      src.connect(ctx.destination);
+      src.start();
+      noiseBuffer(ctx, 'fill', FILL_MAX_S);
+      noiseBuffer(ctx, 'glitch', 0.18);
+    }
   } catch {
     ctx = null;
   }
+}
+
+// Noise is made once per kind and kept (03p): no buffer is built while a sound should be playing.
+const FILL_MAX_S = 2.4; // the longest receipt count-up (20 steps of 110 ms) and a little
+const noise = new Map<string, AudioBuffer>();
+function noiseBuffer(c: AudioContext, kind: 'fill' | 'glitch', seconds: number): AudioBuffer {
+  const key = `${kind}:${seconds}`;
+  let buffer = noise.get(key);
+  if (buffer && buffer.sampleRate === c.sampleRate) return buffer;
+  buffer = c.createBuffer(1, Math.ceil(c.sampleRate * seconds), c.sampleRate);
+  const data = buffer.getChannelData(0);
+  if (kind === 'fill') {
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  } else {
+    // bursts of noise held in steps, like a signal dropping out
+    let v = 0;
+    for (let i = 0; i < data.length; i++) {
+      if (i % 220 === 0) v = Math.random() < 0.55 ? Math.random() * 2 - 1 : 0;
+      data[i] = v;
+    }
+  }
+  noise.set(key, buffer);
+  return buffer;
 }
 
 function audio(): AudioContext | null {
@@ -82,11 +116,8 @@ export function fill(seconds = 0.6) {
   const c = audio();
   if (!c) return;
   const t = c.currentTime;
-  const buffer = c.createBuffer(1, Math.ceil(c.sampleRate * seconds), c.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   const src = c.createBufferSource();
-  src.buffer = buffer;
+  src.buffer = noiseBuffer(c, 'fill', Math.max(FILL_MAX_S, seconds)); // it stops with its gain
   const filter = c.createBiquadFilter();
   filter.type = 'bandpass';
   filter.Q.value = 3;
@@ -98,6 +129,7 @@ export function fill(seconds = 0.6) {
   gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
   src.connect(filter).connect(gain).connect(c.destination);
   src.start(t);
+  src.stop(t + seconds + 0.02);
 }
 
 // A short three note sting.
@@ -116,16 +148,8 @@ export function glitch() {
   if (!c) return;
   const t = c.currentTime;
   const seconds = 0.18;
-  const buffer = c.createBuffer(1, Math.ceil(c.sampleRate * seconds), c.sampleRate);
-  const data = buffer.getChannelData(0);
-  // bursts of noise held in steps, like a signal dropping out
-  let v = 0;
-  for (let i = 0; i < data.length; i++) {
-    if (i % 220 === 0) v = Math.random() < 0.55 ? Math.random() * 2 - 1 : 0;
-    data[i] = v;
-  }
   const src = c.createBufferSource();
-  src.buffer = buffer;
+  src.buffer = noiseBuffer(c, 'glitch', seconds);
   const filter = c.createBiquadFilter();
   filter.type = 'bandpass';
   filter.frequency.setValueAtTime(1800, t);

@@ -6,7 +6,9 @@ import { cardSize, fits, footprintCenter, footprintTiles, turnedSize, type Size3
 import type { Edge } from '../../shared/room';
 import { tileKey, type Tile } from '../../shared/walk';
 import type { PlacedObject } from '../lib/data';
+import { watchAnimation } from '../lib/perf';
 import { drop as dropSound, lift as liftSound, thud } from '../lib/sfx';
+import { pressedObject, pulseStep, wake } from './activity';
 import { ROOM, tileCenter, TILT, YAW } from './camera';
 
 // Objects in the room (brief 03f). Each one is a camera-facing card: the cutout picture on a
@@ -217,6 +219,7 @@ export function ObjectCard({
   const lift = useRef(0);
   const born = useRef(pop ? performance.now() : 0);
   const first = useRef(true);
+  const glowWave = useRef(0.5);
 
   const flip = item.rotation === 90 || item.rotation === 270;
   const [cx, cz] = toWorld(footprintCenter(item.tile, o.size, item.rotation));
@@ -228,20 +231,26 @@ export function ObjectCard({
   const real = item.reality === 'real';
 
   useEffect(() => {
+    wake(); // a new object glows for a while
     if (first.current) {
       first.current = false;
+      invalidate();
       return;
     }
     (open ? liftSound : dropSound)();
     invalidate();
   }, [open, invalidate]);
+  useEffect(() => watchAnimation('object float', () => Math.abs((open ? R.float_m : 0) - lift.current) > 1e-3 || born.current > 0), [open]);
 
   useFrame((_, delta) => {
     const target = open ? R.float_m : 0;
     lift.current += (target - lift.current) * (1 - Math.exp(-FLOAT_RATE * Math.min(delta, 0.1)));
     if (Math.abs(target - lift.current) < 1e-4) lift.current = target;
     const now = performance.now();
-    const wave = 0.5 - 0.5 * Math.cos((now / 1000 / GLOW_PERIOD_S) * Math.PI * 2);
+    const w = pulseStep(glowWave.current, now, GLOW_PERIOD_S, delta);
+    glowWave.current = w.value;
+    const pressed = pressedObject(item.id, now);
+    const popping = born.current > 0;
     const grow = born.current ? Math.min(1, (now - born.current) / (POP_S * 1000)) : 1;
     const s = born.current ? Math.max(0.05, easeOutBack(grow)) : 1;
     if (grow >= 1) born.current = 0;
@@ -263,8 +272,9 @@ export function ObjectCard({
     u.sticker.value = real ? 1 : 0;
     u.opacity.value = real ? 1 : R.imagined_opacity;
     u.saturation.value = real ? 1 : R.imagined_saturation;
-    u.glow.value = 0.1 + 0.3 * wave;
-    invalidate(); // the glow never stops
+    u.glow.value = 0.1 + 0.3 * w.value + 0.45 * pressed; // a press lights it up at once (03p)
+    // the glow pulses while the room is awake, then rests (03p)
+    if (lift.current !== target || popping || w.moving || pressed > 0) invalidate();
   });
 
   return (
@@ -299,7 +309,13 @@ export function RewardBox({ item, fresh, shadow, onRef }: { item: Drawn; fresh: 
   const shade = useRef<Mesh>(null);
   const rest = BOX / 2;
   const fall = useRef({ y: fresh ? BOX_DROP + rest : rest, v: 0, bounces: 0, done: !fresh });
+  const glowWave = useRef(0.5);
   const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    wake();
+    invalidate();
+    return watchAnimation('box fall', () => !fall.current.done);
+  }, [invalidate]);
 
   useFrame((_, delta) => {
     const b = fall.current;
@@ -319,11 +335,15 @@ export function RewardBox({ item, fresh, shadow, onRef }: { item: Drawn; fresh: 
         }
       }
     }
-    const wave = 0.5 - 0.5 * Math.cos((performance.now() / 1000 / GLOW_PERIOD_S) * Math.PI * 2);
+    const now = performance.now();
+    const w = pulseStep(glowWave.current, now, GLOW_PERIOD_S, delta);
+    glowWave.current = w.value;
+    const pressed = pressedObject(item.id, now);
+    const wave = Math.max(w.value, pressed);
     if (mesh.current) mesh.current.position.y = b.y;
     if (glow.current) {
       glow.current.position.y = b.y;
-      (glow.current.material as MeshBasicMaterial).opacity = 0.06 + 0.26 * wave;
+      (glow.current.material as MeshBasicMaterial).opacity = 0.06 + 0.26 * wave + 0.25 * pressed;
       glow.current.scale.setScalar(1.08 + 0.06 * wave);
     }
     if (shade.current) {
@@ -331,7 +351,7 @@ export function RewardBox({ item, fresh, shadow, onRef }: { item: Drawn; fresh: 
       shade.current.scale.setScalar(1 + up * 0.6);
       (shade.current.material as MeshBasicMaterial).opacity = 0.32 * (1 - up * 0.7);
     }
-    invalidate();
+    if (!b.done || w.moving || pressed > 0) invalidate();
   });
 
   return (
