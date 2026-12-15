@@ -78,6 +78,7 @@ export function Admin({ onExit }: { onExit: () => void }) {
       {list && (
         <>
           {list.refunded > 0 && <p className="empty">{list.refunded} overdue request(s) refunded just now.</p>}
+          {list.email && <p className="empty">new requests reach you by: {list.email === 'resend' ? 'email (resend)' : 'this page only (no email sender set)'}</p>}
           <section>
             <h3>open requests</h3>
             {!list.open.length && <p className="empty">none.</p>}

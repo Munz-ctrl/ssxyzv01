@@ -7,6 +7,18 @@
       "includeFiles": "{config,agent}/**"
     }
   },
+  "redirects": [
+    {
+      "source": "/apps/portfolio",
+      "destination": "/portfolio",
+      "permanent": true
+    },
+    {
+      "source": "/apps/portfolio/:path*",
+      "destination": "/portfolio",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/portfolio",

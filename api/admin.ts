@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { halfPath, type SheetKind } from '../shared/sheet.js';
-import { refundOverdue, supabaseAnimStore, type AnimRow } from './_lib/animations.js';
+import { emailSender, refundOverdue, supabaseAnimStore, type AnimRow } from './_lib/animations.js';
 import { admin, must, requireUser, walletTotal } from './_lib/http.js';
 import { readFile, signedUrl, ToolError, upload, uploadSlot } from './_lib/jobs.js';
 import { animationConfig, halfSheet, inspectSheet } from './_lib/sheets.js';
@@ -79,6 +79,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (body.action === 'list') {
       // the refund check runs here too, so overdue requests come back even if the player never returns
       const refunded = await refundOverdue(supabaseAnimStore(db, walletTotal), now);
+      const email = emailSender(); // 03x: how a new walk request reaches Munzir
       const open = must(await db.from('ssx_animations').select('*').neq('status', 'ready').order('due_at', { ascending: true }).limit(100), 'open') as AnimRow[];
       const recent = must(await db.from('ssx_animations').select('*').eq('status', 'ready').order('ready_at', { ascending: false }).limit(20), 'recent') as AnimRow[];
       const avatars = must(await db.from('ssx_avatars').select('id, user_id, image_path, height_m, created_at').order('created_at', { ascending: false }).limit(40), 'avatars') as AvatarRow[];
@@ -103,6 +104,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
       return res.status(200).json({
         refunded: refunded.length,
+        email,
         open: await Promise.all(open.map(row)),
         recent: await Promise.all(recent.map(row)),
         avatars: await Promise.all(

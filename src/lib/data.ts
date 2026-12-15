@@ -579,6 +579,10 @@ export const isLive = (file: File, camera: boolean) => camera && Date.now() - fi
 // Upgrade skin level 1 (03d3): the back view. Polled like any avatar job (avatarStatus).
 export const startUpgrade = (avatarId: string, level: 1) => post<{ job_id: string; cost: number }>('/api/avatar', { action: 'upgrade', avatar_id: avatarId, level });
 
+// Settings (03x): each behind a typed word, checked again by the server.
+export const resetAccount = () => post<{ ok: true }>('/api/account', { action: 'reset', confirm: 'reset' });
+export const deleteAccount = () => post<{ ok: true }>('/api/account', { action: 'delete', confirm: 'delete' });
+
 export const completeMission = (missionId: string) => post('/api/mission/check', { mission_id: missionId, tz_offset_min: tzOffsetMin() });
 
 // the player's own edits (03c)
@@ -827,6 +831,7 @@ export interface AdminRow {
 
 export interface AdminList {
   refunded: number;
+  email?: 'resend' | 'admin page only'; // 03x: how a new walk request reaches Munzir
   open: AdminRow[];
   recent: AdminRow[];
   avatars: { id: string; player: string; height_m: number; thumb: string | null }[];

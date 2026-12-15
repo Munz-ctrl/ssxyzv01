@@ -142,16 +142,21 @@ export function supabaseAnimStore(db: SupabaseClient, walletTotal: (userId: stri
   };
 }
 
-// Tells Munzir about a new request. Resend's HTTP API when RESEND_API_KEY and ADMIN_EMAIL are set
-// (03x sets Resend up); until then the request is logged and waits on the admin page.
+// Which way a new request reaches Munzir (03x): Resend's HTTP API when RESEND_API_KEY and
+// ADMIN_EMAIL are set in Vercel, else only the admin page. The admin page shows which.
+export type EmailSender = 'resend' | 'admin page only';
+export const emailSender = (): EmailSender => (process.env.RESEND_API_KEY && process.env.ADMIN_EMAIL ? 'resend' : 'admin page only');
+
+// Tells Munzir about a new request, and logs which sender was used.
 export async function notifyAdmin(subject: string, text: string) {
   const key = process.env.RESEND_API_KEY;
   const to = process.env.ADMIN_EMAIL;
   const from = process.env.RESEND_FROM ?? 'sunsex <onboarding@resend.dev>';
   if (!key || !to) {
-    console.log(`[animation] ${subject} (no email sender set, see /admin)`);
+    console.log(`[animation] ${subject} (email sender: admin page only, see /admin)`);
     return;
   }
+  console.log(`[animation] ${subject} (email sender: resend)`);
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
