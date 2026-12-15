@@ -2,7 +2,7 @@
 
 Newest first.
 
-## 2026-12-15: brief 03x, housekeeping (built, migration not applied)
+## 2026-12-15: brief 03x, housekeeping (built, migration applied)
 
 `npm run typecheck` and `npm run build` pass, and 190 tests pass (3 new, in `api/_lib/account.test.ts`). I checked the Settings flow in a mocked session in headless Chrome (screens: `docs/screens/03x-*.png`).
 
@@ -13,7 +13,7 @@ Newest first.
 - The admin page says it under the title: "new requests reach you by: ...".
 - To switch email on, set `RESEND_API_KEY` and `ADMIN_EMAIL` (optionally `RESEND_FROM`) in Vercel. This is the same Resend account as the Supabase sign-up email item on Munzir's checklist.
 
-**3. Location log.** Migration `supabase/migrations/20261215_03x_location_log.sql` adds `ssx_location_log` (`user_id, dump_id, lat, lng, city, source text | gps, at`).
+**3. Location log.** Migration `supabase/migrations/20261215_03x_location_log.sql` (applied Dec 15, checked: columns, row level security on, one read policy for the player's own rows) adds `ssx_location_log` (`user_id, dump_id, lat, lng, city, source text | gps, at`).
 - Players can read their own rows; only `/api` writes.
 - Each time the locator resolves a place for an input (from the words or the GPS), `/api/dump` writes a row beside the profile's location line.
 - Until the migration is applied, the write is skipped quietly and nothing else changes.
@@ -27,7 +27,7 @@ Newest first.
 
 **Legacy foreign keys** (checked read-only in the database): `locations.created_by` points at the sign-in with no delete action, so a hard delete fails for anyone who made a location. `dressup_personal_credits.user_id` cascades, so a hard delete would remove legacy rows. Both conflict with "leave legacy rows alone", so the sign-in is **soft-deleted**: it can never sign in again and its email is freed, while the row stays and no legacy table is touched. `players.owner_id` has no foreign key to the sign-in.
 
-**Not checked:** a real reset or delete against the database (only the in-memory test and the mocked UI), the redirect on Vercel, and the location log (waits for the migration).
+**Not checked:** a real reset or delete against the database (only the in-memory test and the mocked UI), the redirect on Vercel, and a real location log row (the table is in, but no input has written to it yet).
 
 **Munzir's checklist (not code, still open):** Resend as the Supabase email sender and higher auth rate limits; 3 to 5 testers; the one-week honest check.
 
@@ -68,7 +68,7 @@ Newest first.
 
 `npm run typecheck` and `npm run build` pass. 184 tests pass; 7 of them are new: `shared/dates.test.ts`, plus new and longer cases in `api/_lib/dump-flow.test.ts`. I checked every item in a mocked session in headless Chrome at 390 x 844, with every Supabase and `/api` call stubbed (screens: `docs/screens/03y3-*.png`). Nothing ran against the real database, the real agents or Replicate.
 
-**Migration to apply: `supabase/migrations/20261215_03y3_objects.sql`.** It adds three columns to `ssx_objects`: `function` (what a tap opens), and the hidden `surface` and `top_m`. It also allows `source = 'starter'` and turns every placed object that is real but not verified into imagined (today that is the salmon plate and the pixel portrait). Until it runs, the room has no objects ("objects are not switched on yet"), the same as before 03f.
+**Migration `supabase/migrations/20261215_03y3_objects.sql`, applied Dec 15.** Checked after: the three columns exist, all 3 objects are `top`, the source check allows `starter`, and the 2 real but unverified placements are now imagined. It adds three columns to `ssx_objects`: `function` (what a tap opens), and the hidden `surface` and `top_m`. It also allows `source = 'starter'` and turns every placed object that is real but not verified into imagined (today that is the salmon plate and the pixel portrait). Until it runs, the room has no objects ("objects are not switched on yet"), the same as before 03f.
 
 **1. Cube icon.** A small black square drawn by the client (`src/components/Cube.tsx`), used in the HUD, receipts, prices, history and admin. The server sends numbers only; its "not enough cubes" errors say `this costs N`. No 🧊 is left in `src`, `api`, `shared` or `config`.
 
