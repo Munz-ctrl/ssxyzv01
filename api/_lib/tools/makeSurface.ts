@@ -76,7 +76,7 @@ export async function makeSurface(args: {
   if (prompt.length > cfg.prompt_max_chars) throw new ToolError(`keep it under ${cfg.prompt_max_chars} characters`);
 
   const cost = surfacePrice();
-  if (cost > 0 && (await walletTotal(userId)) < cost) throw new ToolError(`not enough cubes. this costs ${cost} 🧊`, 402);
+  if (cost > 0 && (await walletTotal(userId)) < cost) throw new ToolError(`not enough cubes. this costs ${cost}`, 402);
 
   const jobId = await insertJob(
     userId,

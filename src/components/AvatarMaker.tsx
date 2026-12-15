@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import cubeRules from '../../config/cubes.json';
 import { heightFromCm, heightFromFeet } from '../../shared/height';
 import { isLive, startAvatar } from '../lib/data';
+import { Cubes } from './Cube';
 
 const MAX_PHOTOS = 3;
 // A photo counts as taken in the moment when it came from the camera input and is this fresh.
@@ -106,8 +107,8 @@ export function AvatarMaker({ free, wallet, onStarted, onCancel }: Props) {
         </div>
       )}
 
-      <div className="maker-step">3. {free ? 'first avatar is free' : `costs ${cost} 🧊`}</div>
-      {short && <p className="error">not enough cubes. you have {wallet} 🧊</p>}
+      <div className="maker-step">3. {free ? 'first avatar is free' : <>costs <Cubes n={cost} /></>}</div>
+      {short && <p className="error">not enough cubes. you have <Cubes n={wallet} /></p>}
       {error && <p className="error">{error}</p>}
 
       <div className="row">
@@ -115,7 +116,7 @@ export function AvatarMaker({ free, wallet, onStarted, onCancel }: Props) {
           [ cancel ]
         </button>
         <button className="btn send" onClick={() => void go()} disabled={!ready}>
-          {busy ? '[ ... ]' : free ? '[ make it ]' : `[ make it, ${cost} 🧊 ]`}
+          {busy ? '[ ... ]' : free ? '[ make it ]' : <>[ make it, <Cubes n={cost} /> ]</>}
         </button>
       </div>
     </div>

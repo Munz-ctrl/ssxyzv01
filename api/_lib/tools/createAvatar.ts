@@ -142,7 +142,7 @@ export async function createAvatar(args: {
   checkHeight(heightM);
 
   const { cost } = await avatarPrice(userId);
-  if (cost > 0 && (await walletTotal(userId)) < cost) throw new ToolError(`not enough cubes. this costs ${cost} 🧊`, 402);
+  if (cost > 0 && (await walletTotal(userId)) < cost) throw new ToolError(`not enough cubes. this costs ${cost}`, 402);
 
   const profile = must(
     await admin().from('ssx_profiles').select('active_avatar_id').eq('user_id', userId).maybeSingle(),
@@ -198,7 +198,7 @@ export async function createOutfit(args: {
   if (!base) throw new ToolError('no such avatar', 404);
 
   const cost = loadRules().costs.avatar_change;
-  if ((await walletTotal(userId)) < cost) throw new ToolError(`not enough cubes. this costs ${cost} 🧊`, 402);
+  if ((await walletTotal(userId)) < cost) throw new ToolError(`not enough cubes. this costs ${cost}`, 402);
 
   const jobId = await insertJob(
     userId,

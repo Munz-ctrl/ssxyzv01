@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Sheet } from '../components/Sheet';
 import type { Game, HistoryEntry } from '../lib/data';
+import { Cubes } from '../components/Cube';
 
 // Input History (brief 03c): newest first, grouped by day. Tap an input for the hidden AI
 // response and what it changed (memory, missions, location, the ledger lines).
@@ -35,7 +36,7 @@ export function History({ game, onClose }: { game: Game; onClose: () => void }) 
                 <button className="input-head" onClick={() => setOpen(expanded ? null : d.id)} aria-expanded={expanded} disabled={quiet}>
                   <span className="when">{time(d.created_at)}</span>
                   <span className="dump-text">{d.spam ? '...' : d.inputType === 'photo' && !d.text ? '[ photo ]' : d.text}</span>
-                  {!quiet && d.cubes !== 0 && <span className="reward">{signed(d.cubes)} 🧊</span>}
+                  {!quiet && d.cubes !== 0 && <span className="reward"><Cubes n={signed(d.cubes)} /></span>}
                 </button>
                 {expanded && !quiet && (
                   <div className="input-more">

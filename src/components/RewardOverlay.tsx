@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RISK_TEXT } from '../../shared/receipt';
 import type { ApiResult, ObjectOffer } from '../lib/data';
 import { cube, fill, thud } from '../lib/sfx';
+import { Cube, Cubes } from './Cube';
 
 // The receipt overlay (brief 03a): after an input or a mission check-off, the cubes count up from
 // zero, the level bar and cube count fill with them, and one line per mission shows. About 10 s,
@@ -115,7 +116,7 @@ export function RewardOverlay({ reward, onTick, onClose, onOffer }: Props) {
 
   return (
     <div className="overlay" onClick={onClose} role="status" aria-label={`plus ${reward.cubes} cubes`}>
-      <div className="overlay-cubes">+{count} 🧊</div>
+      <div className="overlay-cubes">+{count} <Cube label="cubes" /></div>
       {counted &&
         reward.lines.map((line, i) => (
           <div key={i} className="overlay-line" style={{ animationDelay: `${i * 120}ms` }}>
@@ -137,7 +138,7 @@ export function RewardOverlay({ reward, onTick, onClose, onOffer }: Props) {
             });
           }}
         >
-          {offer === 'done' ? '[ making it ]' : offer === 'sending' ? '[ ... ]' : `[ add to my space · ${reward.offer.cost} 🧊 ]`}
+          {offer === 'done' ? '[ making it ]' : offer === 'sending' ? '[ ... ]' : <>[ add to my space · <Cubes n={reward.offer.cost} /> ]</>}
         </button>
       )}
       {offerError && <div className="overlay-line">{offerError}</div>}

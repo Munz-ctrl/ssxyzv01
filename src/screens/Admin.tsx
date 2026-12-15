@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import anim from '../../config/animation.json';
 import { adminList, inspectSheet, publishSheet, uploadSheet, type AdminList, type AdminRow, type SheetReport, type SheetTarget } from '../lib/data';
 import { AVATAR } from '../scene/camera';
+import { Cubes } from '../components/Cube';
 
 // /admin (brief 03d): Munzir's animation desk. Open walk requests with their time left, an upload
 // per request, and `upload for any avatar` for testing. Every sheet is checked and fitted on the
@@ -71,7 +72,7 @@ export function Admin({ onExit }: { onExit: () => void }) {
               <div key={r.id} className="admin-row">
                 {r.thumb ? <img src={r.thumb} alt="" className="thumb" /> : <span className="thumb" />}
                 <span className="admin-what">
-                  {r.player} · {r.kind} · {r.price} 🧊
+                  {r.player} · {r.kind} · <Cubes n={r.price} />
                   <span className="when"> {status(r)}</span>
                 </span>
                 {r.avatar_id && (

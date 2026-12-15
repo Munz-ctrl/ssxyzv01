@@ -14,6 +14,7 @@ import {
   type WalkRequest,
 } from '../lib/data';
 import { useSwipeDown } from '../lib/swipe';
+import { Cubes } from '../components/Cube';
 
 // My Avatar (brief 03d2), opened by tapping the avatar. Portrait: the title, profile bar and belt
 // at the top, the three buttons at the bottom, the zoomed avatar visible in the room between them.
@@ -193,7 +194,7 @@ function Questions({ game, answered, onDone, only }: { game: Game; answered: Set
           >
             <label>
               <span className="q-text">
-                {q.question} <span className="reward">{paid ? 'answered' : `+${PROFILE_CUBES} 🧊`}</span>
+                {q.question} <span className="reward">{paid ? 'answered' : <Cubes n={`+${PROFILE_CUBES}`} />}</span>
               </span>
               <input value={drafts[q.id] ?? ''} maxLength={400} onChange={(e) => setDrafts((d) => ({ ...d, [q.id]: e.target.value }))} disabled={busy === q.id} />
             </label>
@@ -271,15 +272,15 @@ function OutfitMaker({ avatar, wallet, onStarted, onCancel }: { avatar: { id: st
       </div>
       <div className="maker-step">2. or a few words</div>
       <input placeholder="black puffer, grey cargos" value={text} maxLength={OUTFIT_MAX} onChange={(e) => setText(e.target.value)} aria-label="describe the outfit" disabled={busy} />
-      <div className="maker-step">3. costs {CHANGE_COST} 🧊</div>
-      {short && <p className="error">not enough cubes. you have {wallet} 🧊</p>}
+      <div className="maker-step">3. costs <Cubes n={CHANGE_COST} /></div>
+      {short && <p className="error">not enough cubes. you have <Cubes n={wallet} /></p>}
       {error && <p className="error">{error}</p>}
       <div className="row">
         <button className="btn" onClick={onCancel} disabled={busy}>
           [ cancel ]
         </button>
         <button className="btn send" onClick={() => void go()} disabled={!ready}>
-          {busy ? '[ ... ]' : `[ change outfit, ${CHANGE_COST} 🧊 ]`}
+          {busy ? '[ ... ]' : <>[ change outfit, <Cubes n={CHANGE_COST} /> ]</>}
         </button>
       </div>
     </div>
@@ -312,7 +313,7 @@ function Enhance({ game, walk, onRequestWalk }: { game: Game; walk: Props['walk'
   else if (ask === 'confirm')
     walkState = (
       <span>
-        hold {walk.price} 🧊?{' '}
+        hold <Cubes n={walk.price} />?{' '}
         <button className="btn" onClick={() => void buy()}>
           [ yes ]
         </button>
@@ -324,7 +325,7 @@ function Enhance({ game, walk, onRequestWalk }: { game: Game; walk: Props['walk'
   else
     walkState = (
       <button className="btn" disabled={ask === 'busy' || walk.wallet < walk.price} onClick={() => setAsk('confirm')}>
-        {ask === 'busy' ? '[ ... ]' : `[ ${walk.price} 🧊 ]`}
+        {ask === 'busy' ? '[ ... ]' : <>[ <Cubes n={walk.price} /> ]</>}
       </button>
     );
 

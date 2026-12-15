@@ -64,6 +64,7 @@ import { MyAvatar, type AvatarChoice } from './screens/MyAvatar';
 import { Reset } from './screens/Reset';
 import { ROOM_RULES, type ScenePick } from './scene/camera';
 import type { Tile } from '../shared/walk';
+import { Cube } from './components/Cube';
 
 // three.js is a big chunk: load it after the first paint so sign in stays fast
 const Scene = lazy(() => import('./scene/Scene'));
@@ -995,7 +996,7 @@ export function App() {
           <div className="fill" style={{ width: `${progress * 100}%` }} />
         </div>
         <span className="level">lv {level}</span>
-        <span className="cubes">🧊 {shown.wallet}</span>
+        <span className="cubes"><Cube label="cubes" /> {shown.wallet}</span>
       </footer>
     </Shell>
   );

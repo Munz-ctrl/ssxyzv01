@@ -139,7 +139,7 @@ export async function makeObject(args: {
   if (request.length > cfg.prompt_max_chars) throw new ToolError(`keep it under ${cfg.prompt_max_chars} characters`);
 
   const cost = itemPrice();
-  if (cost > 0 && (await walletTotal(args.userId)) < cost) throw new ToolError(`not enough cubes. this costs ${cost} 🧊`, 402);
+  if (cost > 0 && (await walletTotal(args.userId)) < cost) throw new ToolError(`not enough cubes. this costs ${cost}`, 402);
 
   const input: ObjectInput = {
     ...(request ? { request } : {}),

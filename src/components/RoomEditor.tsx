@@ -5,6 +5,7 @@ import { isLive, ITEM_PRICE, PRESETS, type InputPhoto } from '../lib/data';
 import type { Tile } from '../../shared/walk';
 import { ROOM_RULES } from '../scene/camera';
 import { CloseX } from './Sheet';
+import { Cubes } from './Cube';
 
 const HEIGHTS = Object.entries(ROOM_RULES.heights) as [string, number][];
 const SURFACE_COST = cubeRules.costs.surface;
@@ -192,10 +193,10 @@ function ObjectSheet({ wallet, onClose, onMake }: { wallet: number; onClose: () 
           'words make it imagined. a photo of something you have makes it real.'
         )}
       </p>
-      {short && <p className="error">not enough cubes. you have {wallet} 🧊</p>}
+      {short && <p className="error">not enough cubes. you have <Cubes n={wallet} /></p>}
       <div className="row">
         <button className="btn send" disabled={!ready} onClick={() => void make()}>
-          {sending ? '[ ... ]' : `[ make it · ${ITEM_PRICE} 🧊 ]`}
+          {sending ? '[ ... ]' : <>[ make it · <Cubes n={ITEM_PRICE} /> ]</>}
         </button>
       </div>
     </section>
@@ -265,8 +266,8 @@ function SurfaceSheet({
         ))}
       </div>
 
-      <div className="maker-step">or make one, {SURFACE_COST} 🧊</div>
-      {short && <p className="error">not enough cubes. you have {wallet} 🧊</p>}
+      <div className="maker-step">or make one, <Cubes n={SURFACE_COST} /></div>
+      {short && <p className="error">not enough cubes. you have <Cubes n={wallet} /></p>}
       <div className="row">
         <label className={`btn ${off || short ? 'off' : ''}`}>
           [ from a photo ]

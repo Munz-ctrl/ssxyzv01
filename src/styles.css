@@ -1550,3 +1550,27 @@ div.memory-entry {
   pointer-events: none;
   white-space: nowrap;
 }
+
+/* the cube (03y3): a black square; containers on a dark background give it a light edge */
+.cube {
+  display: inline-block;
+  vertical-align: -0.04em;
+  overflow: visible;
+}
+
+.cube rect {
+  fill: var(--ink);
+  stroke: var(--cube-edge, none);
+  stroke-width: 1.2;
+}
+
+.cube-n {
+  white-space: nowrap;
+}
+
+.icon.on,
+.box.on,
+.belt-item.on,
+.perf {
+  --cube-edge: rgba(255, 255, 255, 0.85);
+}

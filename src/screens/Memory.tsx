@@ -3,6 +3,7 @@ import { Sheet } from '../components/Sheet';
 import { edit as editSound } from '../lib/sfx';
 import { blockName, ITEM_PRICE, type Game, type MemoryEntry, type PlacedObject } from '../lib/data';
 import type { MemoryEdit } from '../lib/game';
+import { Cubes } from '../components/Cube';
 
 // Memory (brief 03c): what the memory agent keeps about the player, by block. Tap an entry to edit
 // it; the dot marks entries the player wrote or edited, which the agent never changes.
@@ -50,7 +51,7 @@ export function Memory({ game, onEdit, onClose, objects = [], onPlace, onPlaceSt
           disabled={!!placing}
           onClick={() => void place(m.id, () => (linked && onPlaceStored ? onPlaceStored(linked.id) : onPlace(m.id)))}
         >
-          {placing === m.id ? '[ ... ]' : free ? '[ place ]' : `[ place · ${ITEM_PRICE} 🧊 ]`}
+          {placing === m.id ? '[ ... ]' : free ? '[ place ]' : <>[ place · <Cubes n={ITEM_PRICE} /> ]</>}
         </button>
       </div>
     );
