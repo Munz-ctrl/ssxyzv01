@@ -292,6 +292,8 @@ async function processDump(o: { userId: string; dump: DumpRow; tz: number; gps: 
         location = null;
       }
     }
+    // 03x: the quiet location log, one row each time a place is resolved (the map backend)
+    if (location) await logLocation(userId, dump.id, location);
   }
 
   if (runs('sorter')) receipt.wishlist = await saveWishlist(db, userId, dump.id, parts);
@@ -371,6 +373,12 @@ async function processDump(o: { userId: string; dump: DumpRow; tz: number; gps: 
 // The calls this input made, for the admin trace.
 function trace(started: number): { ms: number; calls: AgentCall[] } {
   return { ms: Date.now() - started, calls: traceStore.getStore() ?? [] };
+}
+
+async function logLocation(userId: string, dumpId: string, l: { lat: number | null; lng: number | null; city: string | null; source: 'text' | 'gps'; at: string }) {
+  const { error } = await admin().from('ssx_location_log').insert({ user_id: userId, dump_id: dumpId, lat: l.lat, lng: l.lng, city: l.city, source: l.source, at: l.at });
+  // before the 03x migration the table is missing: the profile line still updates
+  if (error && error.code !== '42P01' && error.code !== 'PGRST205') fail('location log', error);
 }
 
 async function saveRoute(dumpId: string, route: Record<string, unknown>, response?: string | null) {
