@@ -1536,3 +1536,17 @@ div.memory-entry {
     left: 29%;
   }
 }
+
+/* ?perf=1 (brief 03p) */
+.perf {
+  position: fixed;
+  left: 4px;
+  bottom: calc(30px + env(safe-area-inset-bottom));
+  z-index: 50;
+  padding: 1px 4px;
+  font-size: 10px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  white-space: nowrap;
+}

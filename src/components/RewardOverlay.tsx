@@ -13,6 +13,7 @@ export interface Reward {
   cubes: number;
   lines: string[];
   offer?: ObjectOffer; // 03f: add the thing in the photo to the player's space
+  pending?: boolean; // 03p: predicted, the server's answer is on its way
 }
 
 const SHOW_MS = 10000;
@@ -50,6 +51,10 @@ export function RewardOverlay({ reward, onTick, onClose, onOffer }: Props) {
   tick.current = onTick;
   const close = useRef(onClose);
   close.current = onClose;
+  // 03p: a mission check starts counting the predicted cubes at once (pending); the server's
+  // answer comes in with the same key and the count carries on to its total, never restarting
+  const target = useRef(reward);
+  target.current = reward;
 
   useEffect(() => {
     setCount(0);
@@ -60,33 +65,34 @@ export function RewardOverlay({ reward, onTick, onClose, onOffer }: Props) {
       const t = setTimeout(() => close.current(), SPAM_MS);
       return () => clearTimeout(t);
     }
-    const total = reward.cubes;
-    const steps = Math.min(total, MAX_STEPS);
+    const first = reward.cubes;
     let i = 0;
     let shown = 0;
-    if (total > 0) fill(Math.max(0.6, (steps * STEP_MS) / 1000));
+    if (first > 0) fill(Math.max(0.6, (Math.min(first, MAX_STEPS) * STEP_MS) / 1000));
     const step = () => {
-      if (i >= steps) {
+      const { cubes: total, pending } = target.current;
+      if (shown === total) {
+        if (pending) return; // the lines wait for the server
         clearInterval(timer);
         setCounted(true);
         return;
       }
-      const next = Math.round(((i + 1) * total) / steps);
+      // the same pace as before: at most MAX_STEPS steps for the whole total
+      const size = total / Math.min(Math.max(total, 1), MAX_STEPS);
+      const next = total < shown ? total : Math.min(total, Math.round(shown + size));
       const n = next - shown;
       shown = next;
-      cube(i);
-      i += 1;
+      if (n > 0) cube(i++);
       setCount(shown);
       tick.current(n);
     };
     const timer = setInterval(step, STEP_MS);
-    if (!steps) setCounted(true);
     const end = setTimeout(() => close.current(), SHOW_MS);
     return () => {
       clearInterval(timer);
       clearTimeout(end);
     };
-  }, [reward]);
+  }, [reward.key, reward.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (reward.kind === 'spam') {
     return (

@@ -34,7 +34,6 @@ interface Props {
   working: boolean; // an avatar is being made
   onClose: () => void;
   onDone: (result: ApiResult) => void; // plays the receipt overlay
-  onChanged: () => Promise<void> | void;
   onSwitch: (choice: AvatarChoice) => void;
   onStarted: (jobId: string) => void;
   walk: { live: boolean; request: WalkRequest | null; price: number; wallet: number } | null;

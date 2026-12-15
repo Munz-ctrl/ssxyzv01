@@ -6,10 +6,12 @@ import { parseRoom, type Room, type SurfaceTarget, type WallOp } from '../../sha
 import { ROOM_RULES } from '../scene/camera';
 import cubeRules from '../../config/cubes.json';
 import { localDay, type ReceiptLine } from '../../shared/receipt';
-import { readFit, type Fit } from '../../shared/sheet';
+import animationConfig from '../../config/animation.json';
+import { halfPath, readFit, type Fit } from '../../shared/sheet';
 import type { Size3 } from '../../shared/objects';
 import type { Tile } from '../../shared/walk';
 import { blockName, changesFrom } from './changes';
+import { timed } from './perf';
 import { supabase } from './supabase';
 
 export { blockName, changesFrom };
@@ -117,6 +119,7 @@ export interface SheetView {
   rows: number;
   fps: number;
   fit: Fit;
+  pad: number; // clear px around each frame in the file at `url` (the half-size WebP has some, 03p)
 }
 
 export interface WalkRequest {
@@ -177,15 +180,21 @@ async function ensureProfile(user: User): Promise<string> {
   return handle;
 }
 
-// Signed urls last an hour; reuse one so the room does not reload the texture on every refresh.
-const signed = new Map<string, { url: string; until: number }>();
-async function signedFileUrl(path: string): Promise<string> {
+// Signed urls last an hour; reuse one for 50 minutes so no image is fetched twice in a session
+// (the url is the browser's and the texture cache's key). Two loads asking at once share one
+// request (03p).
+const signed = new Map<string, { url: Promise<string>; until: number }>();
+function signedFileUrl(path: string): Promise<string> {
   const hit = signed.get(path);
   if (hit && hit.until > Date.now()) return hit.url;
-  const data = ok(await supabase.storage.from('ssx').createSignedUrl(path, 3600));
-  if (!data) throw new Error('no avatar url');
-  signed.set(path, { url: data.signedUrl, until: Date.now() + 50 * 60 * 1000 });
-  return data.signedUrl;
+  const url = (async () => {
+    const data = ok(await supabase.storage.from('ssx').createSignedUrl(path, 3600));
+    if (!data) throw new Error('no avatar url');
+    return data.signedUrl;
+  })();
+  signed.set(path, { url, until: Date.now() + 50 * 60 * 1000 });
+  url.catch(() => signed.delete(path));
+  return url;
 }
 
 type AvatarState = Pick<Game, 'avatar' | 'avatarJob' | 'avatarCount' | 'avatars' | 'preset' | 'profileAnswered' | 'profileAnswers'>;
@@ -280,7 +289,11 @@ async function loadSheets(uid: string, avatarId: string | null): Promise<Pick<Ga
       // the newest live sheet of each kind
       const r = rows.find((x) => x.kind === kind && x.status === 'ready' && x.sheet_path && x.cols && x.rows);
       const fit = r && readFit(r.fit);
-      if (r && fit) sheets[kind] = { url: await signedFileUrl(r.sheet_path!), cols: r.cols!, rows: r.rows!, fps: Number(r.fps) || 8, fit };
+      if (!r || !fit) continue;
+      // the half-size WebP (03p); a sheet published before it had one plays from the original
+      const light = await signedFileUrl(halfPath(r.sheet_path!)).catch(() => null);
+      const url = light ?? (await signedFileUrl(r.sheet_path!));
+      sheets[kind] = { url, cols: r.cols!, rows: r.rows!, fps: Number(r.fps) || 8, fit, pad: light ? animationConfig.half_sheet.pad_px : 0 };
     }
     const open = sheets.walk ? undefined : rows.find((x) => x.kind === 'walk' && x.status !== 'ready');
     return { sheets, walkRequest: open ? { id: open.id, status: open.status as WalkRequest['status'], due_at: open.due_at, price: open.price } : null };
@@ -342,41 +355,68 @@ export async function textureUrls(room: Room): Promise<Record<string, string>> {
   return out;
 }
 
-export async function loadGame(user: User): Promise<Game> {
-  const uid = user.id;
+// The game comes in parts (brief 03p). Sign in, app start and coming back to the tab load all of
+// them (loadGame); every other action reloads only the parts it changed (loadParts).
+export type Part = 'wallet' | 'missions' | 'memory' | 'history' | 'room' | 'avatar';
+export const ALL_PARTS: Part[] = ['wallet', 'missions', 'memory', 'history', 'room', 'avatar'];
+
+export const loadGame = (user: User): Promise<Game> =>
+  timed('loadGame', async () => {
+    const [handle, parts] = await Promise.all([ensureProfile(user), loadAll(user.id, ALL_PARTS)]);
+    return { handle, ...parts } as Game;
+  });
+
+export const loadParts = (user: User, parts: Part[]): Promise<Partial<Game>> => timed(`load ${parts.join(' ')}`, () => loadAll(user.id, parts));
+
+const LOADERS: Record<Part, (uid: string) => Promise<Partial<Game>>> = {
+  wallet: loadWallet,
+  missions: loadMissions,
+  memory: loadMemory,
+  history: loadHistory,
+  room: loadRoom,
+  avatar: async (uid) => {
+    const state = await loadAvatar(uid);
+    return { ...state, ...(await loadSheets(uid, state.avatar?.id ?? null)) };
+  },
+};
+
+async function loadAll(uid: string, parts: Part[]): Promise<Partial<Game>> {
+  const loaded = await Promise.all([...new Set(parts)].map((p) => LOADERS[p](uid)));
+  return Object.assign({}, ...loaded);
+}
+
+async function loadWallet(uid: string): Promise<Pick<Game, 'wallet' | 'lifetime'>> {
+  const [wallet, lifetime] = await Promise.all([supabase.from('ssx_wallet').select('cubes').eq('user_id', uid).maybeSingle(), lifetimeTotal(uid)]);
+  return { wallet: ok(wallet)?.cubes ?? 0, lifetime };
+}
+
+async function loadMissions(uid: string): Promise<Pick<Game, 'missions' | 'checkedToday'>> {
   const today = localDay(new Date(), tzOffsetMin());
-  const [handle, count, wallet, lifetime, missions, checks, memory, wishlist, dumps, avatarState, roomState] = await Promise.all([
-    ensureProfile(user),
-    supabase.from('ssx_dumps').select('id', { count: 'exact', head: true }).eq('user_id', uid),
-    supabase.from('ssx_wallet').select('cubes').eq('user_id', uid).maybeSingle(),
-    lifetimeTotal(uid),
-    supabase
-      .from('ssx_missions')
-      .select('*')
-      .eq('user_id', uid)
-      .order('created_at', { ascending: false })
-      .limit(400),
+  const [missions, checks] = await Promise.all([
+    supabase.from('ssx_missions').select('*').eq('user_id', uid).order('created_at', { ascending: false }).limit(400),
     supabase.from('ssx_mission_checks').select('mission_id').eq('user_id', uid).eq('day', today),
-    supabase
-      .from('ssx_memory')
-      .select('id, block, title, body, edited_by_player, created_at')
-      .eq('user_id', uid)
-      .order('created_at')
-      .limit(300),
-    supabase
-      .from('ssx_wishlist')
-      .select('id, request, source_dump_id')
-      .eq('user_id', uid)
-      .order('created_at', { ascending: false })
-      .limit(200),
-    supabase
-      .from('ssx_dumps')
-      .select('id, raw_text, created_at, input_type, response, route')
-      .eq('user_id', uid)
-      .order('created_at', { ascending: false })
-      .limit(100),
-    loadAvatar(uid),
-    loadRoom(uid),
+  ]);
+  return {
+    missions: ((ok(missions) ?? []) as Mission[]).map((m) => ({
+      ...m,
+      kind: m.kind ?? 'main',
+      notes: Array.isArray(m.notes) ? m.notes : [],
+      next_steps: Array.isArray(m.next_steps) ? m.next_steps : [],
+    })),
+    checkedToday: ((ok(checks) ?? []) as { mission_id: string }[]).map((c) => c.mission_id),
+  };
+}
+
+async function loadMemory(uid: string): Promise<Pick<Game, 'memory'>> {
+  const memory = await supabase.from('ssx_memory').select('id, block, title, body, edited_by_player, created_at').eq('user_id', uid).order('created_at').limit(300);
+  return { memory: (ok(memory) ?? []) as MemoryEntry[] };
+}
+
+async function loadHistory(uid: string): Promise<Pick<Game, 'history' | 'dumpCount' | 'wishlist'>> {
+  const [count, wishlist, dumps] = await Promise.all([
+    supabase.from('ssx_dumps').select('id', { count: 'exact', head: true }).eq('user_id', uid),
+    supabase.from('ssx_wishlist').select('id, request, source_dump_id').eq('user_id', uid).order('created_at', { ascending: false }).limit(200),
+    supabase.from('ssx_dumps').select('id, raw_text, created_at, input_type, response, route').eq('user_id', uid).order('created_at', { ascending: false }).limit(100),
   ]);
 
   const dumpRows = ok(dumps) ?? [];
@@ -388,12 +428,6 @@ export async function loadGame(user: User): Promise<Game> {
       ])
     : [{ data: [], error: null }, { data: [], error: null }];
 
-  const missionRows = ((ok(missions) ?? []) as Mission[]).map((m) => ({
-    ...m,
-    kind: m.kind ?? 'main',
-    notes: Array.isArray(m.notes) ? m.notes : [],
-    next_steps: Array.isArray(m.next_steps) ? m.next_steps : [],
-  }));
   const wishRows = (ok(wishlist) ?? []) as Wish[];
   const partRows = (ok(parts) ?? []) as { dump_id: string; label: string; signals: { risk?: boolean } | null }[];
   const ledgerRows = (ok(ledger) ?? []) as { dump_id: string; delta: number; reason: string }[];
@@ -415,20 +449,7 @@ export async function loadGame(user: User): Promise<Game> {
     };
   });
 
-  return {
-    handle,
-    dumpCount: count.count ?? 0,
-    wallet: ok(wallet)?.cubes ?? 0,
-    lifetime,
-    missions: missionRows,
-    checkedToday: ((ok(checks) ?? []) as { mission_id: string }[]).map((c) => c.mission_id),
-    memory: (ok(memory) ?? []) as MemoryEntry[],
-    wishlist: wishRows,
-    history,
-    ...avatarState,
-    ...roomState,
-    ...(await loadSheets(uid, avatarState.avatar?.id ?? null)),
-  };
+  return { dumpCount: count.count ?? 0, wishlist: wishRows, history };
 }
 
 interface DumpRow {

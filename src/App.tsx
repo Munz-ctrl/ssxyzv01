@@ -11,7 +11,17 @@ import { ObjectPanel } from './components/ObjectPanel';
 import { RoomEditor, type ObjectChoice, type Selection, type SurfaceChoice } from './components/RoomEditor';
 import { CloseX, Sheet } from './components/Sheet';
 import {
+  addMemory,
   animationNews,
+  completeMission,
+  editMission,
+  loadParts,
+  missionReward,
+  removeMemory,
+  updateMemory,
+  type Mission,
+  type MissionEdit,
+  type Part,
   avatarStatus,
   chooseAvatar,
   presetUrl,
@@ -38,7 +48,10 @@ import {
   textureUrls,
   type Game,
 } from './lib/data';
+import { applyMemoryEdit, applyMissionEdit, markChecked, mergeGame, TEMP_ID, undoMemoryEdit, unmarkChecked, type MemoryEdit } from './lib/game';
+import { PERF } from './lib/perf';
 import { installTapSound, levelUp, unbox } from './lib/sfx';
+import { PerfOverlay } from './components/PerfOverlay';
 import { supabase } from './lib/supabase';
 import { installNoCallout } from './lib/swipe';
 import { Admin } from './screens/Admin';
@@ -60,6 +73,16 @@ type Panel = Window | 'avatar' | 'default' | null;
 const POLL_MS = 3000;
 const NOTE_MS = 4000;
 const GRID_KEY = 'ssx-v0-grid';
+const BACK_MS = 30000; // away from the tab this long: everything reloads when it comes back (03p)
+const NO_SHEETS = {};
+
+// A callback that never changes identity but always runs the latest code, so the memoised Scene
+// (03p) is not re-rendered by a new function every App render.
+function useEvent<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  const ref = useRef(fn);
+  ref.current = fn;
+  return useCallback((...args: A) => ref.current(...args), []);
+}
 
 const sameEdge = (a: Edge, b: Edge) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 const message = (err: unknown) => (err instanceof Error ? err.message : 'something broke. try again.');
@@ -156,19 +179,67 @@ export function App() {
     void supabase.auth.signOut({ scope: 'local' });
   }, []);
 
-  // While the overlay counts up, the shown totals are left to it; it snaps to the truth when it ends.
+  // The wallet as the server last said it. While the overlay counts up, the shown totals are left
+  // to it; it snaps to the truth when it ends.
+  const setTruth = useCallback((wallet: number, lifetime: number) => {
+    truth.current = { wallet, lifetime };
+    if (!counting.current) setShown(truth.current);
+  }, []);
+
+  // Everything: sign in, app start and coming back to the tab only (03p).
   const refresh = useCallback(async () => {
     if (!user) return;
     try {
       const next = await loadGame(user);
-      setGame(next);
+      setGame((g) => (g ? mergeGame(g, next) : next));
       setError('');
-      truth.current = { wallet: next.wallet, lifetime: next.lifetime };
-      if (!counting.current) setShown(truth.current);
+      setTruth(next.wallet, next.lifetime);
     } catch {
       setError('could not load. check your connection.');
     }
-  }, [user]);
+  }, [user, setTruth]);
+
+  // Only the parts an action changed (03p). Unchanged pieces keep their objects.
+  const reload = useCallback(
+    async (...parts: Part[]): Promise<Partial<Game> | null> => {
+      if (!user || !parts.length) return null;
+      try {
+        const patch = await loadParts(user, parts);
+        setGame((g) => (g ? mergeGame(g, patch) : g));
+        if (patch.wallet !== undefined && patch.lifetime !== undefined) setTruth(patch.wallet, patch.lifetime);
+        return patch;
+      } catch {
+        setError('could not load. check your connection.');
+        return null;
+      }
+    },
+    [user, setTruth],
+  );
+
+  // A server answer that carries the wallet: the count follows it, no reload.
+  const paid = useCallback(
+    (result: Pick<ApiResult, 'wallet' | 'cubes_awarded'>) => {
+      if (typeof result.wallet !== 'number') return void reload('wallet');
+      const lifetime = truth.current.lifetime + Math.max(0, result.cubes_awarded ?? 0);
+      setGame((g) => (g ? { ...g, wallet: result.wallet, lifetime } : g));
+      setTruth(result.wallet, lifetime);
+    },
+    [reload, setTruth],
+  );
+
+  const gameNow = useRef(game);
+  gameNow.current = game;
+
+  // Back to the tab after a while: the server may have moved on (another device, a finished job).
+  useEffect(() => {
+    let hiddenAt = 0;
+    const seen = () => {
+      if (document.hidden) hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > BACK_MS) void refresh();
+    };
+    document.addEventListener('visibilitychange', seen);
+    return () => document.removeEventListener('visibilitychange', seen);
+  }, [refresh]);
 
   useEffect(() => {
     setGame(null);
@@ -208,7 +279,8 @@ export function App() {
     return () => clearTimeout(timer);
   }, [objectNote]);
 
-  // Each poll moves every object job one step on the server; a finished one reloads the room.
+  // Each poll moves every object job one step on the server (only that job's row). A finished one
+  // reloads the objects and the wallet (charged once the thing exists), once.
   const jobKey = objectJobs.map((j) => j.id).join(',');
   useEffect(() => {
     if (!jobKey) return;
@@ -230,7 +302,7 @@ export function App() {
       if (stopped) return;
       if (finished.length) {
         setObjectJobs((jobs) => jobs.filter((j) => !finished.includes(j.id)));
-        await Promise.all([reloadObjects(), refresh()]);
+        await Promise.all([reloadObjects(), reload('wallet')]);
       } else timer = setTimeout(tick, POLL_MS);
     };
     timer = setTimeout(tick, POLL_MS);
@@ -238,7 +310,7 @@ export function App() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [jobKey, reloadObjects, refresh]);
+  }, [jobKey, reloadObjects, reload]);
 
   const objectStarted = useCallback((jobId: string, box = false) => {
     setObjectJobs((jobs) => (jobs.some((j) => j.id === jobId) ? jobs : [...jobs, { id: jobId, box }]));
@@ -315,13 +387,12 @@ export function App() {
       try {
         const r = await objectFromDump(offer.dump_id);
         objectStarted(r.job_id);
-        void refresh();
         return null;
       } catch (err) {
         return message(err);
       }
     },
-    [objectStarted, refresh],
+    [objectStarted],
   );
 
   async function addObject(choice: ObjectChoice): Promise<boolean> {
@@ -329,7 +400,6 @@ export function App() {
       const r = await makeObject({ ...choice, tile: floorTile });
       objectStarted(r.job_id);
       setRoomNote('making it. it shows up here when it is ready.');
-      void refresh();
       return true;
     } catch (err) {
       setRoomNote(message(err));
@@ -342,13 +412,13 @@ export function App() {
       try {
         const r = await objectFromMemory(memoryId);
         if (r.job_id) objectStarted(r.job_id);
-        await Promise.all([reloadObjects(), refresh()]);
+        await reloadObjects();
         return null;
       } catch (err) {
         return message(err);
       }
     },
-    [objectStarted, reloadObjects, refresh],
+    [objectStarted, reloadObjects],
   );
 
   const placeStored = useCallback(
@@ -412,8 +482,13 @@ export function App() {
           return;
         }
         if (job.status === 'failed') setRoomNote(job.error ?? 'that did not work. try again.');
-        if (job.room && pending.current === 0) setRoom(job.room);
-        await refresh();
+        if (job.room) {
+          const next = job.room;
+          setGame((g) => (g ? mergeGame(g, { room: next }) : g));
+          if (pending.current === 0) setRoom(next);
+        }
+        // charged once the texture exists; the room came with the job
+        await reload(...(job.room ? (['wallet'] as Part[]) : (['wallet', 'room'] as Part[])));
         setSurfaceJob(null);
       } catch {
         if (!stopped) timer = setTimeout(tick, POLL_MS * 2);
@@ -424,7 +499,7 @@ export function App() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [surfaceJob, refresh]);
+  }, [surfaceJob, reload]);
 
   // Room edits show at once and go to the server one after another. A failed one reloads the room.
   const send = useCallback(
@@ -435,6 +510,7 @@ export function App() {
         let failed = false;
         try {
           const result = await call();
+          setGame((g) => (g ? mergeGame(g, { room: result.room }) : g));
           if (pending.current === 1) setRoom(result.room);
         } catch (err) {
           setRoomNote(message(err));
@@ -442,10 +518,13 @@ export function App() {
         }
         pending.current -= 1;
         // the server copy wins again once nothing else is on its way
-        if (failed && pending.current === 0) await refresh();
+        if (failed && pending.current === 0) {
+          const patch = await reload('room');
+          if (patch?.room && pending.current === 0) setRoom(patch.room);
+        }
       });
     },
-    [refresh],
+    [reload],
   );
 
   function changeWalls(ops: WallOp[]) {
@@ -473,7 +552,7 @@ export function App() {
     }
   }
 
-  function pick(p: ScenePick) {
+  const pick = useEvent((p: ScenePick) => {
     if (!editing) return;
     if (p.kind === 'floor') {
       // the same tile again lets go; another tile moves the selection there
@@ -483,7 +562,7 @@ export function App() {
     }
     else if (p.kind === 'edge') setSelection((s) => (s && s !== 'floor' && sameEdge(s, p.edge) ? null : p.edge));
     else setSelection(null);
-  }
+  });
 
   function leaveEdit() {
     setEditing(false);
@@ -510,7 +589,7 @@ export function App() {
           return;
         }
         if (job.status === 'failed') setAvatarNote(job.error ?? 'that did not work. try again.');
-        await refresh();
+        await reload('avatar', 'wallet');
         setAvatarJob(null);
       } catch {
         if (!stopped) timer = setTimeout(tick, POLL_MS * 2);
@@ -521,7 +600,7 @@ export function App() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [avatarJob, refresh]);
+  }, [avatarJob, reload]);
 
   const avatarStarted = useCallback((jobId: string) => {
     setAvatarNote('');
@@ -537,7 +616,7 @@ export function App() {
     setReviewing(true);
     try {
       await (keep ? keepAvatar(avatar.id) : discardAvatar(avatar.id));
-      await refresh();
+      await reload('avatar');
       if (!keep) openAvatarMaker();
     } catch (err) {
       setAvatarNote(err instanceof Error ? err.message : 'something broke. try again.');
@@ -546,16 +625,81 @@ export function App() {
     }
   }
 
-  // The receipt overlay: shown totals start from where they are and count up with it.
+  // The receipt overlay: shown totals start from where they are and count up with it. The wallet
+  // comes with the result; `parts` are what else the action changed (03p).
   const showReward = useCallback(
-    (result: ApiResult) => {
+    (result: ApiResult, parts: Part[] = []) => {
       counting.current = true;
       setReward(rewardFrom(result, ++rewardKey.current));
-      void refresh();
+      paid(result);
+      void reload(...parts);
       if (result.boxes) void reloadObjects(); // a finished main quest dropped a reward box (03f)
     },
-    [refresh, reloadObjects],
+    [paid, reload, reloadObjects],
   );
+
+  // A mission check (03p): the tick and the count-up start at once with the cubes it should pay;
+  // the server's answer settles the overlay. A no puts the mission back.
+  const checkMission = useCallback(
+    async (m: Mission): Promise<string | null> => {
+      const key = ++rewardKey.current;
+      setGame((g) => (g ? markChecked(g, m) : g));
+      counting.current = true;
+      setReward({ key, kind: 'reward', cubes: missionReward(m), lines: [], pending: true });
+      try {
+        const result = await completeMission(m.id);
+        setReward((r) => (r?.key === key ? rewardFrom(result, key) : r));
+        paid(result);
+        // a last sub finishes its main, and a finished main may bring a box
+        if (m.kind !== 'daily') void reload('missions');
+        if (result.boxes) void reloadObjects();
+        return null;
+      } catch (err) {
+        setGame((g) => (g ? unmarkChecked(g, m) : g));
+        if (rewardKey.current === key) {
+          counting.current = false;
+          setReward(null);
+          setShown(truth.current);
+        }
+        return message(err);
+      }
+    },
+    [paid, reload, reloadObjects],
+  );
+
+  const editMissions = useCallback(
+    async (e: MissionEdit): Promise<string | null> => {
+      const before = gameNow.current?.missions;
+      setGame((g) => (g ? applyMissionEdit(g, e) : g));
+      try {
+        await editMission(e);
+        // an added one gets its real id; a move may renumber its list
+        if (e.action === 'add' || e.action === 'move') void reload('missions');
+        return null;
+      } catch (err) {
+        if (before) setGame((g) => (g ? { ...g, missions: before } : g));
+        return message(err);
+      }
+    },
+    [reload],
+  );
+
+  const editMemory = useCallback(async (e: MemoryEdit): Promise<string | null> => {
+    const tempId = `${TEMP_ID}${Date.now()}`;
+    const before = e.action === 'add' ? undefined : gameNow.current?.memory.find((m) => m.id === e.id);
+    setGame((g) => (g ? applyMemoryEdit(g, e, tempId) : g));
+    try {
+      if (e.action === 'add') {
+        const r = await addMemory(e.block, e.title, e.body);
+        setGame((g) => (g ? { ...g, memory: g.memory.map((m) => (m.id === tempId ? { ...m, id: r.id } : m)) } : g));
+      } else if (e.action === 'update') await updateMemory(e.id, e.title, e.body);
+      else await removeMemory(e.id);
+      return null;
+    } catch (err) {
+      setGame((g) => (g ? undoMemoryEdit(g, e, before, tempId) : g));
+      return message(err);
+    }
+  }, []);
 
   // Once per sign in: overdue walk requests are refunded and a sheet that went live is announced
   // (`your walk is ready`). Quiet when there is nothing, or before the 03d migration.
@@ -563,14 +707,16 @@ export function App() {
     if (!user || !game || newsFor.current === user.id) return;
     newsFor.current = user.id;
     animationNews()
-      .then((r) => r.receipt.length && showReward(r))
+      .then((r) => r.receipt.length && showReward(r, ['avatar']))
       .catch(() => {});
   }, [user, game, showReward]);
 
   const askWalk = useCallback(async () => {
-    await requestWalk();
-    await refresh();
-  }, [refresh]);
+    const r = await requestWalk();
+    const a = r.animation;
+    setGame((g) => (g ? { ...g, wallet: r.wallet, walkRequest: { id: a.id, status: 'requested', due_at: a.due_at, price: a.price } } : g));
+    setTruth(r.wallet, truth.current.lifetime);
+  }, [setTruth]);
 
   const tickReward = useCallback((n: number) => {
     setShown((s) => {
@@ -606,7 +752,7 @@ export function App() {
     setPicked({ url, heightM: 'preset' in choice ? 1.8 : choice.avatar.heightM });
     try {
       await chooseAvatar('preset' in choice ? { preset: choice.preset } : { avatar_id: choice.avatar.id });
-      await refresh();
+      await reload('avatar');
     } catch (err) {
       setAvatarNote(message(err));
     } finally {
@@ -637,10 +783,11 @@ export function App() {
 
   function sent(result: ApiResult) {
     closeInput();
-    showReward(result);
+    // an input can touch missions, memory, history and the location line
+    showReward(result, ['missions', 'memory', 'history', 'room']);
   }
 
-  function enterEdit() {
+  const enterEdit = useEvent(() => {
     setCorner(null);
     setOpenObject(null);
     setMoving(null);
@@ -649,7 +796,12 @@ export function App() {
     counting.current = false;
     setShown(truth.current);
     setEditing(true);
-  }
+  });
+  const closeObject = useCallback(() => (setOpened(null), setOpenObject(null)), []);
+  const objectTapped = useCallback((id: string) => (setOpened(null), setOpenObject(id)), []);
+  const boxTapped = useEvent((id: string) => void openBox(id));
+  const placeTapped = useEvent((t: Tile) => void placeAt(t));
+  const profileDone = useCallback((r: ApiResult) => showReward(r, ['memory', 'avatar']), [showReward]);
 
   const leaveReset = useCallback(() => {
     window.history.replaceState(null, '', '/');
@@ -714,19 +866,19 @@ export function App() {
         selected: selection,
         onPick: pick,
         onHoldEdit: game && room ? enterEdit : undefined,
-        sheets: picked ? {} : game?.sheets,
+        sheets: picked ? NO_SHEETS : game?.sheets,
         onAvatar: game ? avatarTapped : undefined,
         avatarOpen: slot === 'avatar',
         onOpen: setOpened,
         opened: opened && !editing && !slot ? opened : null,
-        onCloseObject: () => (setOpened(null), setOpenObject(null)),
+        onCloseObject: closeObject,
         objects,
         openObject: panelObject?.id ?? null,
-        onObject: (id) => (setOpened(null), setOpenObject(id)),
-        onBox: (id) => void openBox(id),
+        onObject: objectTapped,
+        onBox: boxTapped,
         onDropObject: dropObject,
         placing: !!movingObject,
-        onPlaceAt: (t) => void placeAt(t),
+        onPlaceAt: placeTapped,
       }}
       hud={[`user · ${name}`, game?.location ? `location · ${game.location}` : '']}
       hudAction={
@@ -765,9 +917,9 @@ export function App() {
             onAddObject={addObject}
           />
         )}
-        {game && slot === 'missions' && <MissionCenter game={game} onDone={showReward} onChanged={refresh} onClose={() => setPanel(null)} />}
+        {game && slot === 'missions' && <MissionCenter game={game} onCheck={checkMission} onEdit={editMissions} onClose={() => setPanel(null)} />}
         {game && slot === 'memory' && (
-          <Memory game={game} onChanged={refresh} onClose={() => setPanel(null)} objects={objects} onPlace={placeFromMemory} onPlaceStored={placeStored} />
+          <Memory game={game} onEdit={editMemory} onClose={() => setPanel(null)} objects={objects} onPlace={placeFromMemory} onPlaceStored={placeStored} />
         )}
         {game && slot === 'history' && <History game={game} onClose={() => setPanel(null)} />}
         {avatarSheet && (
@@ -776,8 +928,7 @@ export function App() {
             start={making ? 'new' : 'home'}
             working={!!avatarJob}
             onClose={() => setPanel('default')}
-            onDone={showReward}
-            onChanged={refresh}
+            onDone={profileDone}
             onSwitch={(c) => void switchAvatar(c)}
             onStarted={avatarStarted}
             walk={{ live: !!game.sheets.walk, request: game.walkRequest, price: cubeRules.costs.walk_animation, wallet: game.wallet }}
@@ -864,6 +1015,7 @@ function Shell({ hud = [], hudAction, room = false, scene, children }: ShellProp
       <Suspense fallback={null}>
         <Scene room={room} {...scene} />
       </Suspense>
+      {PERF && <PerfOverlay />}
       <header className="hud">
         <div>{VERSION_LINE}</div>
         {hud.map((line, i) => (

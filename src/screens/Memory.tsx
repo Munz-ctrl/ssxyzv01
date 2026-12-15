@@ -1,16 +1,19 @@
 import { Fragment, useState } from 'react';
 import { Sheet } from '../components/Sheet';
 import { edit as editSound } from '../lib/sfx';
-import { addMemory, blockName, ITEM_PRICE, removeMemory, updateMemory, type Game, type MemoryEntry, type PlacedObject } from '../lib/data';
+import { blockName, ITEM_PRICE, type Game, type MemoryEntry, type PlacedObject } from '../lib/data';
+import type { MemoryEdit } from '../lib/game';
 
 // Memory (brief 03c): what the memory agent keeps about the player, by block. Tap an entry to edit
 // it; the dot marks entries the player wrote or edited, which the agent never changes.
+// 03p: a save or a remove shows at once (App patches the game first); a no from the server puts
+// it back and says why here.
 
 export const BLOCK_ORDER = ['about', 'current_situation', 'places', 'people', 'work', 'habits', 'possessions', 'other'];
 
 interface Props {
   game: Game;
-  onChanged: () => Promise<void> | void;
+  onEdit: (e: MemoryEdit) => Promise<string | null>; // null = saved; else what went wrong
   onClose: () => void;
   objects?: PlacedObject[]; // 03f: possessions can be placed, stored things listed as my stuff
   onPlace?: (memoryId: string) => Promise<string | null>; // null = done; else what went wrong
@@ -21,7 +24,7 @@ type Draft = { id: string | null; block: string; title: string; body: string };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toLowerCase();
 
-export function Memory({ game, onChanged, onClose, objects = [], onPlace, onPlaceStored }: Props) {
+export function Memory({ game, onEdit, onClose, objects = [], onPlace, onPlaceStored }: Props) {
   const [placing, setPlacing] = useState<string | null>(null);
   const stored = objects.filter((o) => o.state === 'stored' && o.object);
 
@@ -36,7 +39,7 @@ export function Memory({ game, onChanged, onClose, objects = [], onPlace, onPlac
 
   // under a possessions entry: [ place ] (made now, or the one made before comes back out)
   const placeRow = (m: MemoryEntry) => {
-    if (m.block !== 'possessions' || !onPlace || draft?.id === m.id) return null;
+    if (m.block !== 'possessions' || !onPlace || draft?.id === m.id || m.id.startsWith('temp-')) return null;
     const linked = objects.find((o) => o.memory_id === m.id);
     if (linked && linked.state !== 'stored') return <span className="when memory-place">in your space</span>;
     const free = !!linked;
@@ -67,67 +70,48 @@ export function Memory({ game, onChanged, onClose, objects = [], onPlace, onPlac
     </section>
   );
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [addBlock, setAddBlock] = useState('about');
 
   const byBlock = BLOCK_ORDER.map((b) => ({ block: b, entries: game.memory.filter((m) => (BLOCK_ORDER.includes(m.block) ? m.block : 'other') === b) }));
   const shown = byBlock.filter((b) => b.entries.length || draft?.block === b.block);
 
-  async function save() {
-    if (!draft || busy) return;
-    const title = draft.title.trim();
-    if (!title) return setError('needs a title');
-    setBusy(true);
+  async function run(e: MemoryEdit) {
+    editSound();
+    setDraft(null);
     setError('');
-    try {
-      if (draft.id) await updateMemory(draft.id, title, draft.body);
-      else await addMemory(draft.block, title, draft.body);
-      await onChanged();
-      editSound();
-      setDraft(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'something broke. try again.');
-    } finally {
-      setBusy(false);
-    }
+    const err = await onEdit(e);
+    if (err) setError(err);
   }
 
-  async function remove(id: string) {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await removeMemory(id);
-      await onChanged();
-      editSound();
-      setDraft(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'something broke. try again.');
-    } finally {
-      setBusy(false);
-    }
+  function save() {
+    if (!draft) return;
+    const title = draft.title.trim();
+    if (!title) return setError('needs a title');
+    void run(draft.id ? { action: 'update', id: draft.id, title, body: draft.body } : { action: 'add', block: draft.block, title, body: draft.body });
   }
+
+  const remove = (id: string) => void run({ action: 'remove', id });
 
   const form = (d: Draft) => (
     <form
       className="memory-edit"
       onSubmit={(e) => {
         e.preventDefault();
-        void save();
+        save();
       }}
     >
       <input value={d.title} onChange={(e) => setDraft({ ...d, title: e.target.value })} placeholder="title" maxLength={80} autoFocus aria-label="title" />
       <textarea value={d.body} onChange={(e) => setDraft({ ...d, body: e.target.value })} placeholder="details" maxLength={400} rows={3} aria-label="details" />
       <div className="memory-actions">
-        <button className="btn" data-sfx="none" disabled={busy}>
-          {busy ? '[ ... ]' : '[ save ]'}
+        <button className="btn" data-sfx="none">
+          [ save ]
         </button>
         <button type="button" className="btn" onClick={() => setDraft(null)}>
           [ cancel ]
         </button>
         {d.id && (
-          <button type="button" className="link" data-sfx="none" disabled={busy} onClick={() => void remove(d.id!)}>
+          <button type="button" className="link" data-sfx="none" onClick={() => remove(d.id!)}>
             remove
           </button>
         )}
@@ -141,7 +125,7 @@ export function Memory({ game, onChanged, onClose, objects = [], onPlace, onPlac
         {form(draft)}
       </div>
     ) : (
-      <button key={m.id} className="memory-entry" onClick={() => setDraft({ id: m.id, block: m.block, title: m.title, body: m.body })}>
+      <button key={m.id} className="memory-entry" disabled={m.id.startsWith('temp-')} onClick={() => setDraft({ id: m.id, block: m.block, title: m.title, body: m.body })}>
         <span className="memory-title">
           {m.title}
           {m.edited_by_player && <span className="dot" aria-label="edited by you" title="edited by you" />}

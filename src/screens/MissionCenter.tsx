@@ -1,17 +1,19 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Sheet } from '../components/Sheet';
-import { completeMission, editMission, missionReward, type ApiResult, type Game, type Mission, type MissionEdit } from '../lib/data';
+import { missionReward, type Game, type Mission, type MissionEdit } from '../lib/data';
 
 // Mission Center (brief 03c): main questlines with their subs and notes, today, daily warm-ups,
 // and what was done or removed. Checking calls /api/mission/check and plays the receipt overlay.
 // Editing (an `edit` link per section, or a long press on a mission): rename, move, remove, add.
+// 03p: a check or an edit shows at once (App patches the game first); a no from the server puts
+// it back and says why here.
 
 type Section = 'main' | 'today' | 'daily';
 
 interface Props {
   game: Game;
-  onDone: (result: ApiResult) => void;
-  onChanged: () => Promise<void> | void;
+  onCheck: (m: Mission) => Promise<string | null>; // null = done; else what went wrong
+  onEdit: (e: MissionEdit) => Promise<string | null>;
   onClose: () => void;
 }
 
@@ -20,8 +22,7 @@ const NOTES_SHOWN = 3;
 const LONG_PRESS_MS = 550;
 const byOrder = (a: Mission, b: Mission) => a.sort - b.sort || a.created_at.localeCompare(b.created_at);
 
-export function MissionCenter({ game, onDone, onChanged, onClose }: Props) {
-  const [busy, setBusy] = useState('');
+export function MissionCenter({ game, onCheck, onEdit, onClose }: Props) {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<Section | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
@@ -49,25 +50,15 @@ export function MissionCenter({ game, onDone, onChanged, onClose }: Props) {
       return next;
     });
 
-  async function run(key: string, work: () => Promise<void>) {
-    if (busy) return;
-    setBusy(key);
+  async function run(work: () => Promise<string | null>) {
     setError('');
-    try {
-      await work();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'something broke. try again.');
-    } finally {
-      setBusy('');
-    }
+    const err = await work();
+    if (err) setError(err);
   }
 
-  const check = (m: Mission) => run(m.id, async () => onDone(await completeMission(m.id)));
-  const edit = (key: string, e: MissionEdit) =>
-    run(key, async () => {
-      await editMission(e);
-      await onChanged();
-    });
+  const check = (m: Mission) => run(() => onCheck(m));
+  const edit = (e: MissionEdit) => run(() => onEdit(e));
+  const temp = (m: Mission) => m.id.startsWith('temp-'); // added, the server has not named it yet
 
   // a long press on a mission opens editing for its section
   const pressable = (section: Section) => ({
@@ -85,12 +76,10 @@ export function MissionCenter({ game, onDone, onChanged, onClose }: Props) {
         className={`box ${on ? 'on' : ''}`}
         data-sfx="check"
         onClick={() => void check(m)}
-        disabled={on || !!busy}
+        disabled={on || temp(m)}
         aria-label={on ? `${m.title}, done` : `check ${m.title}`}
         aria-pressed={on}
-      >
-        {busy === m.id ? '.' : ''}
-      </button>
+      />
     );
   }
 
@@ -106,7 +95,9 @@ export function MissionCenter({ game, onDone, onChanged, onClose }: Props) {
               onSubmit={(e) => {
                 e.preventDefault();
                 const title = renaming.title.trim();
-                if (title) void edit(m.id, { action: 'rename', mission_id: m.id, title }).then(() => setRenaming(null));
+                if (!title) return;
+                setRenaming(null);
+                void edit({ action: 'rename', mission_id: m.id, title });
               }}
             >
               <input value={renaming.title} onChange={(e) => setRenaming({ id: m.id, title: e.target.value })} autoFocus maxLength={90} aria-label="mission name" />
@@ -123,20 +114,20 @@ export function MissionCenter({ game, onDone, onChanged, onClose }: Props) {
           <span className="reward">+{missionReward(m)}</span>
           {box(m, on)}
         </div>
-        {editing === section && !isRenaming && m.status === 'open' && (
+        {editing === section && !isRenaming && m.status === 'open' && !temp(m) && (
           <div className="mission-tools">
             {!m.universal && (
               <button className="link" onClick={() => setRenaming({ id: m.id, title: m.title })}>
                 rename
               </button>
             )}
-            <button className="link" disabled={!!busy} onClick={() => void edit(m.id, { action: 'move', mission_id: m.id, dir: 'up' })}>
+            <button className="link" onClick={() => void edit({ action: 'move', mission_id: m.id, dir: 'up' })}>
               up
             </button>
-            <button className="link" disabled={!!busy} onClick={() => void edit(m.id, { action: 'move', mission_id: m.id, dir: 'down' })}>
+            <button className="link" onClick={() => void edit({ action: 'move', mission_id: m.id, dir: 'down' })}>
               down
             </button>
-            <button className="link" disabled={!!busy} onClick={() => void edit(m.id, { action: 'remove', mission_id: m.id })}>
+            <button className="link" onClick={() => void edit({ action: 'remove', mission_id: m.id })}>
               remove
             </button>
           </div>
@@ -197,7 +188,9 @@ export function MissionCenter({ game, onDone, onChanged, onClose }: Props) {
         onSubmit={(e) => {
           e.preventDefault();
           const title = adding.title.trim();
-          if (title) void edit(`add-${kind}`, { action: 'add', kind, title }).then(() => setAdding(null));
+          if (!title) return;
+          setAdding(null);
+          void edit({ action: 'add', kind, title });
         }}
       >
         <input
@@ -208,7 +201,7 @@ export function MissionCenter({ game, onDone, onChanged, onClose }: Props) {
           maxLength={90}
           aria-label="new mission"
         />
-        <button className="btn" disabled={busy === `add-${kind}`}>
+        <button className="btn">
           [ add ]
         </button>
         <button type="button" className="btn" onClick={() => setAdding(null)}>
