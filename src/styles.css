@@ -1261,8 +1261,8 @@ div.memory-entry {
   margin-left: auto;
 }
 
-/* My Avatar (brief 03d2): title, profile bar and belt on top, the three buttons at the bottom,
-   the zoomed avatar visible in the room between them. Landscape: one panel on the right. */
+/* My Avatar (03d2, 03d3): one block at the bottom (belt, then [ new avatar ] [ upgrade skin ]),
+   the zoomed avatar visible in the room above it. Landscape: one panel on the right. */
 .myavatar {
   position: absolute;
   top: calc(108px + env(safe-area-inset-top));
@@ -1271,7 +1271,7 @@ div.memory-entry {
   right: var(--pad);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
   pointer-events: none;
   padding: 0;
@@ -1282,7 +1282,6 @@ div.memory-entry {
   pointer-events: none;
 }
 
-.ma-top,
 .ma-bottom {
   pointer-events: auto;
   background: var(--paper);
@@ -1290,16 +1289,28 @@ div.memory-entry {
   padding: var(--pad);
 }
 
-.ma-top {
-  max-height: 62%;
-  overflow-y: auto;
+.ma-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.ma-bottom {
+.ma-close {
+  display: flex;
+  justify-content: flex-end;
+  margin: -6px -4px -4px 0;
+}
+
+.ma-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   justify-content: center;
+}
+
+/* the profile questions at the top of Memory (03d3) */
+.profile-questions {
+  margin-bottom: 12px;
 }
 
 .ma-bar {
@@ -1309,11 +1320,6 @@ div.memory-entry {
   width: 100%;
   padding: 0;
   margin: 2px 0 10px;
-  background: none;
-  border: 0;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
 }
 
 .ma-bar .progress {
@@ -1448,15 +1454,8 @@ div.memory-entry {
     gap: 0;
   }
 
-  .ma-top {
-    max-height: none;
-    flex: 1;
-    border-bottom: 0;
-  }
-
-  .ma-bottom {
+  .ma-actions {
     justify-content: flex-start;
-    border-top: 0;
   }
 }
 
@@ -1661,4 +1660,37 @@ div.memory-entry {
   flex: none;
   margin-left: auto;
   font-size: 11px;
+}
+
+/* My Avatar (03d3): the name and level under the avatar's feet, like a plinth */
+.plinth {
+  position: absolute;
+  left: -9999px;
+  z-index: 0;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  background: rgba(255, 255, 255, 0.55);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* a skin's upgrade level on its belt preview (03d3) */
+.belt-item .skin-level {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  font-size: 9px;
+  line-height: 1.4;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.8);
+  color: var(--dim);
+}
+
+.belt-item.on .skin-level {
+  color: inherit;
+}
+
+.levels .pop-row.locked {
+  color: var(--dim);
 }

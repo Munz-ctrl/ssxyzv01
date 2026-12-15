@@ -1,7 +1,8 @@
 import { Fragment, useState } from 'react';
+import { ProfileQuestions } from '../components/ProfileQuestions';
 import { Sheet } from '../components/Sheet';
 import { edit as editSound } from '../lib/sfx';
-import { blockName, ITEM_PRICE, type Game, type MemoryEntry, type PlacedObject } from '../lib/data';
+import { blockName, ITEM_PRICE, type ApiResult, type Game, type MemoryEntry, type PlacedObject } from '../lib/data';
 import type { MemoryEdit } from '../lib/game';
 import { Cubes } from '../components/Cube';
 
@@ -20,13 +21,14 @@ interface Props {
   onPlace?: (memoryId: string) => Promise<string | null>; // null = done; else what went wrong
   onPlaceStored?: (roomObjectId: string) => Promise<string | null>;
   onOptions?: () => void; // opened by tapping an object (03y3): its object options
+  onProfile?: (r: ApiResult) => void; // 03d3: a profile question answered at the top (plays the receipt)
 }
 
 type Draft = { id: string | null; block: string; title: string; body: string };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toLowerCase();
 
-export function Memory({ game, onEdit, onClose, objects = [], onPlace, onPlaceStored, onOptions }: Props) {
+export function Memory({ game, onEdit, onClose, objects = [], onPlace, onPlaceStored, onOptions, onProfile }: Props) {
   const [placing, setPlacing] = useState<string | null>(null);
   const stored = objects.filter((o) => o.state === 'stored' && o.object);
 
@@ -139,6 +141,7 @@ export function Memory({ game, onEdit, onClose, objects = [], onPlace, onPlaceSt
 
   return (
     <Sheet title="memory" className="memory" onClose={onClose} onOptions={onOptions}>
+      {onProfile && <ProfileQuestions game={game} onDone={onProfile} />}
       <p className="empty">what sunsex knows about you. edit anything.</p>
       {error && <p className="error">{error}</p>}
       {!game.memory.length && !draft && <p className="empty">nothing yet. it fills in as you talk.</p>}

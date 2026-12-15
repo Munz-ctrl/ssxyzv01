@@ -37,6 +37,8 @@ import {
   type ScenePick,
   tileCenter,
   YAW,
+  AVATAR_ZOOM,
+  twoStage,
 } from './camera';
 
 export type { ScenePick };
@@ -53,6 +55,7 @@ const PLACEHOLDER = `${PRESETS_DIR}avatar_00_placeholdermaniquin.png`;
 const PLACEHOLDER_HEIGHT_M = 1.8;
 const PLAYER_TILE = anim.start_tile as Tile;
 const BUBBLE_GAP_M = 0.15;
+const PLINTH_GAP_PX = 10; // below the feet point at 1x, past the soft shadow
 const CAMERA_DISTANCE = 50;
 const FLOOR_SIZE = 200;
 const EDIT_GRID = 1; // grid line opacity in edit mode
@@ -104,6 +107,8 @@ interface SceneProps {
   working?: boolean; // an avatar is being made
   onHoldEdit?: () => void; // a 3 s hold on the room enters edit mode; missing = holds do nothing
   sheets?: Sheets; // idle / walk sprite sheets for the avatar (03d); none = the still PNG and the glitch move
+  avatarBack?: string | null; // 03d3: the back view (upgrade level 1): the still avatar faces 4 ways
+  plinth?: string | null; // 03d3: My Avatar's name and level, under the avatar's feet like a plinth
   onAvatar?: (open: boolean) => void; // the avatar was tapped: zoomed in (open My Avatar) or back out (03d2)
   avatarOpen?: boolean; // My Avatar is open; when it closes the camera eases back out
   onCloseObject?: () => void; // the avatar walked away from the open object
@@ -139,11 +144,18 @@ class View {
   pan: [number, number] = [0, 0];
   focused = false;
   follow = true; // the camera may follow the walking avatar; a manual pan or pinch pauses it until the next walk (03y2)
-  tween: { from: [number, number, number]; to: [number, number, number]; t0: number; dur: number } | null = null;
+  // slow: the My Avatar curve (03d3), fast then a long soft settle, instead of the plain ease
+  tween: { from: [number, number, number]; to: [number, number, number]; t0: number; dur: number; slow?: boolean } | null = null;
 
   moveTo(zoom: number, pan: [number, number], halfW: number, halfH: number, dur = MOVES.ease_seconds) {
     const c = clampView(zoom, pan, halfW, halfH);
     this.tween = { from: [this.zoom, ...this.pan], to: [c.zoom, ...c.pan], t0: performance.now(), dur: dur * 1000 };
+  }
+
+  // the My Avatar zoom in and out (03d3)
+  settleTo(zoom: number, pan: [number, number], halfW: number, halfH: number) {
+    this.moveTo(zoom, pan, halfW, halfH);
+    this.tween!.slow = true;
   }
 }
 
@@ -157,6 +169,8 @@ function Scene({
   onPick,
   avatarUrl,
   avatarHeight,
+  avatarBack = null,
+  plinth = null,
   working = false,
   onHoldEdit,
   sheets = NO_SHEETS,
@@ -179,6 +193,7 @@ function Scene({
   const nextId = useRef(1);
   const view = useRef(new View());
   const bubble = useRef<HTMLDivElement>(null);
+  const plinthEl = useRef<HTMLDivElement>(null);
   const walls = useRef<Group>(null);
   const roomData = useMemo(() => layout ?? defaultRoom(ROOM_RULES), [layout]);
   const walker = useRef(new Walker(PLAYER_TILE)).current;
@@ -305,7 +320,7 @@ function Scene({
     <>
       <div className={`scene ${room ? 'live' : ''}`} aria-hidden="true">
         <Canvas orthographic flat frameloop="demand" dpr={[1, MAX_DPR]} camera={{ near: 0.1, far: 400 }} gl={{ antialias: true }}>
-          <Rig view={view.current} onMeasure={debug ? setMeasure : undefined} bubble={bubble} walker={walker} headM={headM} follow={room} avatarOpen={avatarOpen} />
+          <Rig view={view.current} onMeasure={debug ? setMeasure : undefined} bubble={bubble} plinth={plinthEl} walker={walker} headM={headM} follow={room} avatarOpen={avatarOpen} />
           {room && (
             <Gestures
               view={view.current}
@@ -336,7 +351,7 @@ function Scene({
               <Walls room={roomData} textures={textures} player={player} grid={gridOpacity} selected={selectedEdge} groupRef={walls} />
               {!bakedShadow && <PlayerShadow walker={walker} heightM={headM} texture={softShadow()} opacity={AVATAR.shadow.opacity} />}
               <Suspense fallback={null}>
-                <PlayerSprite key={url} url={url} sheets={usingPreset ? NO_SHEETS : sheets} walker={walker} onWalk={setCanWalk} />
+                <PlayerSprite key={url} url={url} back={usingPreset ? null : avatarBack} sheets={usingPreset ? NO_SHEETS : sheets} walker={walker} onWalk={setCanWalk} />
               </Suspense>
               {boxes.map((b) => (
                 <DropBox key={b.id} tile={b.tile} />
@@ -361,6 +376,11 @@ function Scene({
         <svg key={ring.key} className="hold-ring" style={{ left: ring.x, top: ring.y, animationDuration: `${ring.seconds}s` }} viewBox="0 0 48 48" aria-hidden="true">
           <circle cx="24" cy="24" r="20" pathLength={100} style={{ animationDuration: `${ring.seconds}s` }} />
         </svg>
+      )}
+      {room && plinth && (
+        <div ref={plinthEl} className="plinth">
+          {plinth}
+        </div>
       )}
       {room && working && (
         <div ref={bubble} className="bubble" aria-label="making your avatar">
@@ -405,6 +425,7 @@ function Rig({
   view,
   onMeasure,
   bubble,
+  plinth,
   walker,
   headM,
   follow,
@@ -413,6 +434,7 @@ function Rig({
   view: View;
   onMeasure?: (m: Measure) => void;
   bubble: React.RefObject<HTMLDivElement | null>;
+  plinth: React.RefObject<HTMLDivElement | null>;
   walker: Walker;
   headM: number;
   follow: boolean;
@@ -462,7 +484,7 @@ function Rig({
     if (wasOpen.current && !avatarOpen && view.focused) {
       const k = pxPerMeter(size.width, size.height);
       view.focused = false;
-      view.moveTo(1, [0, 0], size.width / 2 / k, size.height / 2 / k);
+      view.settleTo(1, [0, 0], size.width / 2 / k, size.height / 2 / k);
       invalidate();
     }
     wasOpen.current = avatarOpen;
@@ -475,10 +497,12 @@ function Rig({
     const t = view.tween;
     if (t) {
       const p = Math.min(1, (performance.now() - t.t0) / t.dur);
-      const e = easeInOut(p);
+      const slow = t.slow ? twoStage((performance.now() - t.t0) / 1000) : null;
+      const e = slow ? slow.e : easeInOut(p);
       view.zoom = t.from[0] + (t.to[0] - t.from[0]) * e;
       view.pan = [t.from[1] + (t.to[1] - t.from[1]) * e, t.from[2] + (t.to[2] - t.from[2]) * e];
-      if (p >= 1) view.tween = null;
+      // the slow creep ends early when the avatar walks off: the follow takes over (03d3)
+      if (slow ? slow.done || (walker.moving && slow.e >= AVATAR_ZOOM.fast_share) : p >= 1) view.tween = null;
       invalidate();
     }
     const a = axes.current;
@@ -522,6 +546,12 @@ function Rig({
       }
     }
 
+    // the name and level sit just under the feet, so they never cover the avatar (03d3)
+    if (plinth.current) {
+      headPoint.set(walker.pos[0], 0, walker.pos[1]).project(camera);
+      plinth.current.style.left = `${((headPoint.x + 1) / 2) * size.width}px`;
+      plinth.current.style.top = `${((1 - headPoint.y) / 2) * size.height + PLINTH_GAP_PX * view.zoom}px`;
+    }
     // the `...` follows the head through zoom and pan
     if (bubble.current) {
       headPoint.set(walker.pos[0], headM + BUBBLE_GAP_M, walker.pos[1]).project(camera);
@@ -831,14 +861,17 @@ function Gestures({
         tapSound();
         if (view.focused) {
           view.focused = false;
-          view.moveTo(1, [0, 0], f.halfW, f.halfH);
+          if (editing) view.moveTo(1, [0, 0], f.halfW, f.halfH);
+          else view.settleTo(1, [0, 0], f.halfW, f.halfH);
         } else {
           view.focused = true;
           const [px, py] = project([player[0], headM * 0.55, player[1]]);
           // My Avatar opens with this zoom: frame the avatar in the room left clear by the panel (03d2)
           const [fx, fy] = editing ? [0.5, 0.5] : f.width <= f.height ? MOVES.my_avatar_frame.portrait : MOVES.my_avatar_frame.landscape;
           const s = f.k * MOVES.focus_zoom;
-          view.moveTo(MOVES.focus_zoom, [px - ((fx - 0.5) * f.width) / s, py + ((fy - 0.5) * f.height) / s], f.halfW, f.halfH);
+          const to: [number, number] = [px - ((fx - 0.5) * f.width) / s, py + ((fy - 0.5) * f.height) / s];
+          if (editing) view.moveTo(MOVES.focus_zoom, to, f.halfW, f.halfH);
+          else view.settleTo(MOVES.focus_zoom, to, f.halfW, f.halfH);
         }
         if (!editing) onAvatar(view.focused); // My Avatar opens with the zoom, closes with it (03d2)
         invalidate();

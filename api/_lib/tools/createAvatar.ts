@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { HEIGHT_RANGE_M } from '../../../shared/height.js';
 import { admin, must, walletTotal } from '../http.js';
@@ -39,9 +39,10 @@ type AvatarJob = JobRow<
     previous_avatar_id: string | null;
     verified?: boolean; // 03d2: made from photos taken in the moment
     parent_id?: string | null; // 03d2: an outfit change of this avatar
+    back_of?: string; // 03d3: upgrade skin level 1, the back view of this avatar
   },
   { generate_id?: string; cutout_id?: string; raw_path?: string },
-  { avatar_id?: string }
+  { avatar_id?: string; animation_id?: string }
 >;
 
 export interface JobView {
@@ -62,18 +63,63 @@ export async function avatarPrice(userId: string): Promise<{ cost: number; free:
 
 // The camera guides go to storage once so Replicate can fetch them.
 const guideCache = new Map<string, string>();
-async function guideUrls(): Promise<string[]> {
-  return Promise.all(
-    avatarConfig().generate.guides.map(async (file) => {
-      const path = `_refs/${basename(file)}`;
-      if (!guideCache.has(path)) {
-        const exists = await admin().storage.from(BUCKET).createSignedUrl(path, 60);
-        if (exists.error) await upload(path, readFileSync(join(process.cwd(), file)), 'image/png');
-        guideCache.set(path, path);
-      }
-      return signedUrl(path);
-    }),
+async function guideUrl(file: string): Promise<string> {
+  const path = `_refs/${basename(file)}`;
+  if (!guideCache.has(path)) {
+    const exists = await admin().storage.from(BUCKET).createSignedUrl(path, 60);
+    if (exists.error) await upload(path, readFileSync(join(process.cwd(), file)), 'image/png');
+    guideCache.set(path, path);
+  }
+  return signedUrl(path);
+}
+const guideUrls = () => Promise.all(avatarConfig().generate.guides.map(guideUrl));
+
+// Upgrade skin level 1 (03d3): on only when the config says so and the back-view template from
+// the reference rig is in the repo.
+export function backViewReady(): boolean {
+  const b = avatarConfig().upgrade?.back;
+  return !!b?.enabled && existsSync(join(process.cwd(), b.template));
+}
+
+// A skin's back view is an animation row (kind custom, name back): one frame, counted in its level.
+export const BACK_NAME = 'back';
+
+export async function createBackView(args: { userId: string; avatarId: string }): Promise<{ jobId: string; cost: number }> {
+  const { userId, avatarId } = args;
+  if (!backViewReady()) throw new ToolError('the back view is not switched on yet', 409);
+  const db = admin();
+  const base = must(
+    await db.from('ssx_avatars').select('id, image_path, raw_path, height_m').eq('id', avatarId).eq('user_id', userId).maybeSingle(),
+    'avatar',
+  ) as { id: string; image_path: string; raw_path: string | null; height_m: number | null } | null;
+  if (!base) throw new ToolError('no such avatar', 404);
+  const had = must(
+    await db.from('ssx_animations').select('id').eq('user_id', userId).eq('avatar_id', avatarId).eq('kind', 'custom').eq('name', BACK_NAME).eq('status', 'ready').limit(1),
+    'back view',
+  ) as unknown[];
+  if (had.length) throw new ToolError('this skin has its back view already', 409);
+
+  const cost = loadRules().costs.skin_level_1 ?? 0;
+  if (cost > 0 && (await walletTotal(userId)) < cost) throw new ToolError(`not enough cubes. this costs ${cost}`, 402);
+
+  const jobId = await insertJob(
+    userId,
+    KIND,
+    'generating',
+    { height_m: Number(base.height_m ?? 1.8), cost, previous_avatar_id: avatarId, back_of: avatarId },
+    'already making one. hang on.',
   );
+  try {
+    const b = avatarConfig().upgrade.back;
+    // the raw generation has the plain gray background the model expects; the cutout is the fallback
+    const front = await signedUrl(base.raw_path ?? base.image_path);
+    const prediction = await startPrediction(avatarConfig().generate, { prompt: b.prompt, image_input: [await guideUrl(b.template), front] });
+    await updateJob(jobId, { state: { generate_id: prediction.id } });
+  } catch (err) {
+    await failJob(jobId, err, KIND);
+    throw err;
+  }
+  return { jobId, cost };
 }
 
 // Columns added by the 03d2 migration. Until it is applied, writes leave them out instead of failing.
@@ -289,6 +335,7 @@ async function afterCutout(job: AvatarJob) {
   await upload(cutoutPath, cut.bytes, cut.type);
 
   const { png } = await normalizeAvatar(cut.bytes, job.input.height_m);
+  if (job.input.back_of) return finishBackView(job, png);
   const avatarId = randomUUID();
   const imagePath = `${userId}/avatars/${avatarId}.png`;
   await upload(imagePath, png, 'image/png');
@@ -317,6 +364,24 @@ async function afterCutout(job: AvatarJob) {
   // charged only once the avatar exists, so a failed job never costs anything
   await charge(userId, job.input.cost, 'avatar', loadRules().rules_version);
   await updateJob(job.id, { status: 'done', step: 'done', output: { avatar_id: avatarId } });
+}
+
+// 03d3: the back view goes beside its skin as a one-frame animation; the skin stays active.
+async function finishBackView(job: AvatarJob, png: Buffer) {
+  const userId = job.user_id;
+  const path = `${userId}/animations/${job.id}-back.png`;
+  await upload(path, png, 'image/png');
+  const now = new Date().toISOString();
+  const row = must(
+    await admin()
+      .from('ssx_animations')
+      .insert({ user_id: userId, avatar_id: job.input.back_of, kind: 'custom', name: BACK_NAME, sheet_path: path, cols: 1, rows: 1, fps: 1, status: 'ready', price: job.input.cost, ready_at: now, announced_at: now })
+      .select('id')
+      .single(),
+    'insert back view',
+  ) as { id: string };
+  await charge(userId, job.input.cost, 'skin_level_1', loadRules().rules_version);
+  await updateJob(job.id, { status: 'done', step: 'done', output: { animation_id: row.id } });
 }
 
 // Runs the normalizer again on an avatar's saved cutout: no new generation, no cubes.

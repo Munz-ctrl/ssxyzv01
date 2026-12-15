@@ -1,40 +1,40 @@
 import { useEffect, useRef, useState } from 'react';
 import cubeRules from '../../config/cubes.json';
-import profileConfig from '../../config/profile_questions.json';
 import { AvatarMaker } from '../components/AvatarMaker';
+import { Cubes } from '../components/Cube';
 import { CloseX, Sheet } from '../components/Sheet';
 import {
-  answerProfile,
   AVATAR_PRESETS,
+  DEFAULT_SKIN,
+  presetLevel,
   presetUrl,
   startOutfit,
-  type ApiResult,
+  startUpgrade,
+  UPGRADE,
   type Game,
   type OwnAvatar,
   type WalkRequest,
 } from '../lib/data';
 import { useSwipeDown } from '../lib/swipe';
-import { Cubes } from '../components/Cube';
 
-// My Avatar (brief 03d2), opened by tapping the avatar. Portrait: the title, profile bar and belt
-// at the top, the three buttons at the bottom, the zoomed avatar visible in the room between them.
-// Landscape: one panel on the right. New players get the profile questions open until they are done.
+// My Avatar (03d2, reworked in 03d3), opened by tapping the avatar. The name and level sit under
+// the avatar's feet (Scene's plinth); this is the bottom block only: the skin belt with each
+// skin's upgrade level, then [ new avatar ] and [ upgrade skin ]. Landscape: one panel on the
+// right. The profile questions moved to the top of Memory.
 
-const QUESTIONS = profileConfig.questions;
-const PROFILE_CUBES = cubeRules.profile_question;
 const CHANGE_COST = cubeRules.costs.avatar_change;
+const LEVEL_1_COST = cubeRules.costs.skin_level_1;
 const OUTFIT_MAX = 160;
 const MAX_PHOTOS = 3;
 
 export type AvatarChoice = { avatar: OwnAvatar } | { preset: string };
-type View = 'home' | 'new' | 'outfit' | 'enhance' | 'skills';
+type View = 'home' | 'new' | 'outfit' | 'upgrade';
 
 interface Props {
   game: Game;
   start?: View; // try again after a discarded avatar opens the maker straight away
-  working: boolean; // an avatar is being made
+  working: boolean; // an avatar is being made (or a skin upgraded)
   onClose: () => void;
-  onDone: (result: ApiResult) => void; // plays the receipt overlay
   onSwitch: (choice: AvatarChoice) => void;
   onStarted: (jobId: string) => void;
   walk: { live: boolean; request: WalkRequest | null; price: number; wallet: number } | null;
@@ -42,18 +42,13 @@ interface Props {
 }
 
 const hoursLeft = (iso: string | null) => (iso ? Math.max(1, Math.ceil((new Date(iso).getTime() - Date.now()) / 3600000)) : 72);
+const levelText = (n: number) => (n >= UPGRADE.top_level ? 'lv max' : `lv ${n}`);
 
 export function MyAvatar(props: Props) {
   const { game, working, onClose, onSwitch, onStarted } = props;
   const [view, setView] = useState<View>(props.start ?? 'home');
-  const answered = new Set(game.profileAnswered);
-  const done = QUESTIONS.filter((q) => answered.has(q.id)).length;
-  // new players: the next unanswered question shows under the belt until all are done; the bar
-  // opens the full list (to edit answers later). One question keeps the zoomed avatar in view.
-  const [allQuestions, setAllQuestions] = useState(false);
-  const next = QUESTIONS.find((q) => !answered.has(q.id));
-  const top = useRef<HTMLElement>(null);
-  useSwipeDown(top, onClose);
+  const block = useRef<HTMLElement>(null);
+  useSwipeDown(block, onClose);
 
   const home = () => setView('home');
   const activePreset = game.preset ?? (game.avatar ? null : AVATAR_PRESETS[0]);
@@ -71,9 +66,14 @@ export function MyAvatar(props: Props) {
   }
   if (view === 'outfit') {
     return (
-      <Sheet title="edit avatar" className="myavatar-sub" onClose={home}>
+      <Sheet title="new avatar" className="myavatar-sub" onClose={home}>
         {!game.avatar ? (
-          <p className="empty">pick one of your own avatars first, or make one with [ + ].</p>
+          <>
+            <p className="empty">a new outfit starts from one of your own avatars. pick one in the belt, or make one from photos.</p>
+            <button className="btn" onClick={() => setView('new')}>
+              [ from photos ]
+            </button>
+          </>
         ) : working ? (
           <p className="empty">making one already...</p>
         ) : (
@@ -82,35 +82,20 @@ export function MyAvatar(props: Props) {
       </Sheet>
     );
   }
-  if (view === 'enhance') {
+  if (view === 'upgrade') {
     return (
-      <Sheet title="enhance" className="myavatar-sub" onClose={home}>
-        <Enhance game={game} walk={props.walk} onRequestWalk={props.onRequestWalk} />
-      </Sheet>
-    );
-  }
-  if (view === 'skills') {
-    return (
-      <Sheet title="skills & stats" className="myavatar-sub" onClose={home}>
-        <p className="empty">coming soon</p>
+      <Sheet title="upgrade skin" className="myavatar-sub" onClose={home}>
+        <Upgrade game={game} working={working} walk={props.walk} onRequestWalk={props.onRequestWalk} onStarted={(id) => (home(), onStarted(id))} />
       </Sheet>
     );
   }
 
   return (
     <div className="myavatar">
-      <section className="ma-top" ref={top}>
-        <div className="card-head sheet-head">
-          <h2>my avatar</h2>
+      <section className="ma-bottom" ref={block}>
+        <div className="ma-close">
           <CloseX onClose={onClose} />
         </div>
-        <button className="ma-bar" onClick={() => setAllQuestions((o) => !o)} aria-expanded={allQuestions} aria-label="profile completion">
-          <span className="progress">
-            <span className="fill" style={{ width: `${(done / QUESTIONS.length) * 100}%` }} />
-          </span>
-          <span className="ma-percent">{Math.round((done / QUESTIONS.length) * 100)}%</span>
-        </button>
-
         <div className="belt" role="list">
           {game.avatars.map((a) => (
             <button
@@ -118,95 +103,38 @@ export function MyAvatar(props: Props) {
               role="listitem"
               className={`belt-item ${!game.preset && game.avatar?.id === a.id ? 'on' : ''}`}
               onClick={() => onSwitch({ avatar: a })}
-              aria-label={a.verified ? 'your avatar, verified' : 'your avatar'}
+              aria-label={`your avatar, ${levelText(a.level)}${a.verified ? ', verified' : ''}`}
             >
               <img src={a.url} alt="" />
               {a.verified && <span className="verified" title="verified: made from a photo taken in the moment" />}
+              <span className="skin-level">{levelText(a.level)}</span>
             </button>
           ))}
           {AVATAR_PRESETS.map((file) => (
-            <button key={file} role="listitem" className={`belt-item preset ${activePreset === file ? 'on' : ''}`} onClick={() => onSwitch({ preset: file })} aria-label="preset avatar">
+            <button
+              key={file}
+              role="listitem"
+              className={`belt-item preset ${activePreset === file ? 'on' : ''}`}
+              onClick={() => onSwitch({ preset: file })}
+              aria-label={`preset avatar, ${levelText(presetLevel(file))}`}
+            >
               <img src={presetUrl(file)} alt="" />
+              <span className="skin-level">{levelText(presetLevel(file))}</span>
             </button>
           ))}
-          <button className="belt-item plus-item" onClick={() => setView('new')} aria-label="new avatar">
+          <button className="belt-item plus-item" onClick={() => setView('new')} aria-label="new avatar from photos">
             [ + ]
           </button>
         </div>
-
-        {allQuestions ? (
-          <Questions game={game} answered={answered} onDone={props.onDone} />
-        ) : (
-          next && <Questions game={game} answered={answered} onDone={props.onDone} only={next.id} />
-        )}
+        <div className="ma-actions">
+          <button className="btn" onClick={() => setView('outfit')}>
+            [ new avatar ]
+          </button>
+          <button className="btn" onClick={() => setView('upgrade')}>
+            [ upgrade skin ]
+          </button>
+        </div>
       </section>
-
-      <section className="ma-bottom">
-        <button className="btn" onClick={() => setView('outfit')}>
-          [ edit avatar ]
-        </button>
-        <button className="btn" onClick={() => setView('enhance')}>
-          [ enhance ]
-        </button>
-        <button className="btn" onClick={() => setView('skills')}>
-          [ skills & stats ]
-        </button>
-      </section>
-    </div>
-  );
-}
-
-// The profile questions: answer one, it goes to memory, +50 once.
-function Questions({ game, answered, onDone, only }: { game: Game; answered: Set<string>; onDone: (r: ApiResult) => void; only?: string }) {
-  const bodyOf = (id: string) => game.memory.find((m) => m.id === game.profileAnswers[id])?.body ?? '';
-  const [drafts, setDrafts] = useState<Record<string, string>>(() => Object.fromEntries(QUESTIONS.map((q) => [q.id, bodyOf(q.id)])));
-  const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
-
-  async function save(id: string) {
-    const text = (drafts[id] ?? '').trim();
-    if (!text || busy) return;
-    setBusy(id);
-    setError('');
-    try {
-      onDone(await answerProfile(id, text));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'something broke. try again.');
-    } finally {
-      setBusy('');
-    }
-  }
-
-  return (
-    <div className="questions">
-      {QUESTIONS.filter((q) => !only || q.id === only).map((q) => {
-        const paid = answered.has(q.id);
-        const saved = bodyOf(q.id);
-        const changed = (drafts[q.id] ?? '').trim() !== saved.trim();
-        return (
-          <form
-            key={q.id}
-            className={`question ${paid ? 'answered' : ''}`}
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save(q.id);
-            }}
-          >
-            <label>
-              <span className="q-text">
-                {q.question} <span className="reward">{paid ? 'answered' : <Cubes n={`+${PROFILE_CUBES}`} />}</span>
-              </span>
-              <input value={drafts[q.id] ?? ''} maxLength={400} onChange={(e) => setDrafts((d) => ({ ...d, [q.id]: e.target.value }))} disabled={busy === q.id} />
-            </label>
-            {(changed || !paid) && (
-              <button className="btn" data-sfx="none" disabled={!!busy || !(drafts[q.id] ?? '').trim() || !changed}>
-                {busy === q.id ? '[ ... ]' : '[ save ]'}
-              </button>
-            )}
-          </form>
-        );
-      })}
-      {error && <p className="error">{error}</p>}
     </div>
   );
 }
@@ -287,13 +215,30 @@ function OutfitMaker({ avatar, wallet, onStarted, onCancel }: { avatar: { id: st
   );
 }
 
-// Enhance: animations for the active avatar. The walk request moved here from settings (03d).
-function Enhance({ game, walk, onRequestWalk }: { game: Game; walk: Props['walk']; onRequestWalk: () => Promise<void> }) {
+// Upgrade skin (03d3): the levels of the active skin. Level 1 is the back view (4 directions),
+// level 2 side views (locked for now), level 3 the hand-made walk (the 03d request, moved here).
+function Upgrade({
+  game,
+  working,
+  walk,
+  onRequestWalk,
+  onStarted,
+}: {
+  game: Game;
+  working: boolean;
+  walk: Props['walk'];
+  onRequestWalk: () => Promise<void>;
+  onStarted: (jobId: string) => void;
+}) {
   const [ask, setAsk] = useState<'idle' | 'confirm' | 'busy'>('idle');
+  const [back, setBack] = useState<'idle' | 'confirm' | 'busy'>('idle');
   const [error, setError] = useState('');
-  const has = (['idle', 'walk'] as const).filter((k) => game.sheets[k]);
+  const own = game.avatar ? game.avatars.find((a) => a.id === game.avatar!.id) : null;
+  const isDefault = !game.avatar && (game.preset ?? DEFAULT_SKIN.file) === DEFAULT_SKIN.file;
+  const level = own ? own.level : isDefault ? UPGRADE.top_level : 0;
+  const backOn = UPGRADE.back.enabled;
 
-  const buy = async () => {
+  const buyWalk = async () => {
     setAsk('busy');
     setError('');
     try {
@@ -304,24 +249,53 @@ function Enhance({ game, walk, onRequestWalk }: { game: Game; walk: Props['walk'
       setAsk('idle');
     }
   };
+  const buyBack = async () => {
+    if (!game.avatar) return;
+    setBack('busy');
+    setError('');
+    try {
+      onStarted((await startUpgrade(game.avatar.id, 1)).job_id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'something broke. try again.');
+      setBack('idle');
+    }
+  };
 
+  const confirm = (price: number, yes: () => void, no: () => void) => (
+    <span>
+      <Cubes n={price} />?{' '}
+      <button className="btn" onClick={yes}>
+        [ yes ]
+      </button>
+      <button className="btn" onClick={no}>
+        [ no ]
+      </button>
+    </span>
+  );
+
+  // level 1, the back view
+  let backState: React.ReactNode;
+  if (isDefault) backState = <span className="empty">included</span>;
+  else if (!game.avatar) backState = <span className="empty">for your own avatar</span>;
+  else if (game.back) backState = <span className="empty">done</span>;
+  else if (!backOn) backState = <span className="empty">not open yet</span>;
+  else if (working) backState = <span className="empty">making...</span>;
+  else if (back === 'confirm') backState = confirm(LEVEL_1_COST, () => void buyBack(), () => setBack('idle'));
+  else
+    backState = (
+      <button className="btn" disabled={back === 'busy' || game.wallet < LEVEL_1_COST} onClick={() => setBack('confirm')}>
+        {back === 'busy' ? '[ ... ]' : <>[ <Cubes n={LEVEL_1_COST} /> ]</>}
+      </button>
+    );
+
+  // the walk (a later level): made by hand within 72 h
   let walkState: React.ReactNode;
-  if (!game.avatar || !walk) walkState = <span className="empty">for your own avatar</span>;
-  else if (walk.live) walkState = <span className="empty">ready</span>;
+  if (isDefault) walkState = <span className="empty">included</span>;
+  else if (!game.avatar || !walk) walkState = <span className="empty">for your own avatar</span>;
+  else if (walk.live) walkState = <span className="empty">done</span>;
   else if (walk.request?.status === 'requested') walkState = <span className="empty">ready within {hoursLeft(walk.request.due_at)} h</span>;
   else if (walk.request?.status === 'refunded') walkState = <span className="empty">refunded, still on its way</span>;
-  else if (ask === 'confirm')
-    walkState = (
-      <span>
-        hold <Cubes n={walk.price} />?{' '}
-        <button className="btn" onClick={() => void buy()}>
-          [ yes ]
-        </button>
-        <button className="btn" onClick={() => setAsk('idle')}>
-          [ no ]
-        </button>
-      </span>
-    );
+  else if (ask === 'confirm') walkState = confirm(walk.price, () => void buyWalk(), () => setAsk('idle'));
   else
     walkState = (
       <button className="btn" disabled={ask === 'busy' || walk.wallet < walk.price} onClick={() => setAsk('confirm')}>
@@ -329,23 +303,20 @@ function Enhance({ game, walk, onRequestWalk }: { game: Game; walk: Props['walk'
       </button>
     );
 
+  const states: Record<number, React.ReactNode> = { 1: backState, 3: walkState };
   return (
-    <div className="enhance">
-      <p className="empty">{game.avatar ? `yours: ${has.length ? has.join(', ') : 'still image'}` : 'presets stay still images.'}</p>
-      <div className="pop-row">
-        <span>walk</span>
-        {walkState}
-      </div>
-      {!walk?.live && game.avatar && <p className="when">made by hand, ready within 72 h or your cubes come back.</p>}
+    <div className="enhance levels">
+      <p className="empty">this skin · {levelText(level)}</p>
+      {UPGRADE.levels.map((l) => (
+        <div key={l.level} className={`pop-row ${'locked' in l && l.locked ? 'locked' : ''}`}>
+          <span>
+            {l.level}. {l.name} <span className="when">{l.adds}</span>
+          </span>
+          {'locked' in l && l.locked ? <span className="empty">locked</span> : states[l.level]}
+        </div>
+      ))}
+      {!walk?.live && game.avatar && <p className="when">the walk is made by hand, ready within 72 h or your cubes come back.</p>}
       {error && <p className="error">{error}</p>}
-      <div className="pop-row">
-        <span>on the phone</span>
-        <span className="empty">coming soon</span>
-      </div>
-      <div className="pop-row">
-        <span>custom pose</span>
-        <span className="empty">coming soon</span>
-      </div>
     </div>
   );
 }

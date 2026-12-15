@@ -15,7 +15,25 @@ import {
 } from 'three';
 import anim from '../../config/animation.json';
 import { frameAt, framePlane, frameUv, type Fit } from '../../shared/sheet';
-import { along, besideTile, destination, facing4, facing8, findPath, smoothPath, tileAt, type Facing4, type Facing8, type Grid, type Point, type Tile } from '../../shared/walk';
+import avatarConfig from '../../config/avatar.json';
+import {
+  along,
+  besideTile,
+  destination,
+  diagonalOf,
+  facing4,
+  facing8,
+  findPath,
+  smoothPath,
+  stillFor,
+  tileAt,
+  type Diagonal,
+  type Facing4,
+  type Facing8,
+  type Grid,
+  type Point,
+  type Tile,
+} from '../../shared/walk';
 import { arrive as arriveSound, drop as dropSound, glitch as glitchSound, lift as liftSound, walkStart } from '../lib/sfx';
 import { watchAnimation } from '../lib/perf';
 import { isAwake, pressedAvatar, pressedObject, pulseStep, wake } from './activity';
@@ -365,13 +383,30 @@ const cellOf = (t: Texture, cols = 1, rows = 1, pad = 0) => {
 };
 
 const STILL = avatarPlane();
+// 03d3: the way the front cutout faces; with a back view the still avatar faces 4 ways
+const FRONT_FACES = avatarConfig.upgrade.back.front_faces as Diagonal;
 // a faster walk plays the sheet faster, so the feet keep pace with the floor (03y2)
 const WALK_PLAYBACK = anim.walk.speed_m_per_s / anim.walk.sheet_speed_m_per_s;
 
 // The avatar: the still PNG, or the idle / walk sheet once it has loaded. Feet on the walker.
 // `onWalk`: whether the walk sheet is ready (until then a move glitches).
-export function PlayerSprite({ url, sheets, walker, onWalk }: { url: string; sheets: Sheets; walker: Walker; onWalk?: (ready: boolean) => void }) {
+export function PlayerSprite({
+  url,
+  back = null,
+  sheets,
+  walker,
+  onWalk,
+}: {
+  url: string;
+  back?: string | null; // 03d3: the skin's back view (upgrade level 1)
+  sheets: Sheets;
+  walker: Walker;
+  onWalk?: (ready: boolean) => void;
+}) {
   const still = useSheetTexture(url);
+  const backSheet = useMemo(() => (back ? ({ url: back, pad: 0 } as Sheet) : undefined), [back]);
+  const backTex = useLazySheet(backSheet, true);
+  const diagonal = useRef<Diagonal>(FRONT_FACES);
   // the walk sheet waits until the room has drawn and the browser is idle (03p)
   const [roomUp, setRoomUp] = useState(false);
   useEffect(() => {
@@ -436,14 +471,19 @@ export function PlayerSprite({ url, sheets, walker, onWalk }: { url: string; she
       m.position.set(p.offsetX, p.offsetY, 0);
       m.scale.set(p.width, p.height, 1);
     } else {
-      u.map.value = still;
+      // level 1: the nearest of 4 diagonals, from the front or back view, mirrored or not
+      diagonal.current = diagonalOf(walker.facing8, diagonal.current);
+      const pick = backTex ? stillFor(diagonal.current, FRONT_FACES) : { back: false, mirror: false };
+      const tex = pick.back && backTex ? backTex : still;
+      const flip = pick.mirror ? -1 : 1;
+      u.map.value = tex;
       u.uvOffset.value = [0, 0];
       u.uvRepeat.value = [1, 1];
-      u.texel.value = cellOf(still).texel;
+      u.texel.value = cellOf(tex).texel;
       u.pad.value = [0, 0];
       u.premult.value = 0;
-      m.position.set(STILL.offsetX, STILL.offsetY, 0);
-      m.scale.set(STILL.width, STILL.height, 1);
+      m.position.set(STILL.offsetX * flip, STILL.offsetY, 0);
+      m.scale.set(STILL.width * flip, STILL.height, 1);
     }
     const look = walker.look(now);
     u.glitch.value = look.glitch;

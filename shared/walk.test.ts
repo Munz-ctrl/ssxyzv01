@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Edge } from './room.js';
-import { along, besideTile, canStep, clearLine, destination, facing4, facing8, findPath, makeGrid, pathLength, segDist, smoothPath, tileAt, type Point, type Tile } from './walk.js';
+import { along, besideTile, canStep, clearLine, destination, diagonalOf, facing4, facing8, findPath, makeGrid, pathLength, segDist, smoothPath, stillFor, tileAt, type Point, type Tile } from './walk.js';
 
 // A wall across the room on grid line j = 3, from i = 0 to i = 4: tiles (0..3, 2) and (0..3, 3)
 // can't cross; the way round is past its open end at i = 4 and 5.
@@ -145,5 +145,20 @@ describe('straight lines (03y2)', () => {
     const g = makeGrid(6, 6, []);
     expect(tileAt(g, [2.3, 4.9])).toEqual([2, 4]);
     expect(tileAt(g, [-0.1, 6.2])).toEqual([0, 5]);
+  });
+});
+
+describe('4 facings from front and back (03d3)', () => {
+  it('keeps the side or the vertical on a straight move', () => {
+    expect(diagonalOf('down', 'up-right')).toBe('down-right');
+    expect(diagonalOf('left', 'up-right')).toBe('up-left');
+    expect(diagonalOf('down-left', 'up-right')).toBe('down-left');
+  });
+  it('front, mirrored front, back, mirrored back', () => {
+    const front = 'down-left' as const;
+    expect(stillFor('down-left', front)).toEqual({ back: false, mirror: false });
+    expect(stillFor('down-right', front)).toEqual({ back: false, mirror: true });
+    expect(stillFor('up-right', front)).toEqual({ back: true, mirror: false });
+    expect(stillFor('up-left', front)).toEqual({ back: true, mirror: true });
   });
 });

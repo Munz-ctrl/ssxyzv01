@@ -98,7 +98,15 @@ export interface ActiveAvatar {
 export interface OwnAvatar extends ActiveAvatar {
   verified: boolean; // made from photos taken in the moment
   created_at: string;
+  level: number; // 03d3: how many animations this skin has (the back view, idle, walk...)
 }
+
+// Upgrade skin (03d3, config/avatar.json > upgrade). The default skin loads from repo files and
+// counts as the top level.
+export const UPGRADE = avatarConfig.upgrade;
+export const DEFAULT_SKIN = avatarConfig.default_skin as { file: string; back: string | null; sheets: Record<string, Omit<SheetView, 'pad'>> };
+export const presetLevel = (file: string) => (file === DEFAULT_SKIN.file ? UPGRADE.top_level : 0);
+export const BACK_NAME = 'back';
 
 // The avatars anyone can stand in (config/avatar.json), as urls under /avatars/.
 export const AVATAR_PRESETS: string[] = avatarConfig.presets.files;
@@ -125,6 +133,7 @@ export interface Game {
   surfaceJob: string | null; // id of a texture job still working
   location: string; // corner text, '' when unknown (ssx_profiles.location arrives with 03b)
   sheets: { idle?: SheetView; walk?: SheetView }; // the active avatar's live sprite sheets (03d)
+  back: string | null; // 03d3: the active skin's back view (level 1): the avatar faces 4 ways
   walkRequest: WalkRequest | null; // the newest walk request for the active avatar that is not live yet
 }
 
@@ -236,7 +245,7 @@ async function withFallback<T>(newer: () => PromiseLike<{ data: T; error: { mess
 async function loadAvatar(uid: string): Promise<AvatarState> {
   const none: AvatarState = { avatar: null, avatarJob: null, avatarCount: 0, avatars: [], preset: null, profileAnswered: [], profileAnswers: {} };
   try {
-    const [profile, job, rows, paid] = await Promise.all([
+    const [profile, job, rows, paid, anims] = await Promise.all([
       withFallback(
         () => supabase.from('ssx_profiles').select('active_avatar_id, active_preset, onboarding').eq('user_id', uid).maybeSingle(),
         () => supabase.from('ssx_profiles').select('active_avatar_id, onboarding').eq('user_id', uid).maybeSingle(),
@@ -247,7 +256,11 @@ async function loadAvatar(uid: string): Promise<AvatarState> {
         () => supabase.from('ssx_avatars').select('id, image_path, height_m, approved, created_at').eq('user_id', uid).order('created_at', { ascending: false }).limit(40),
       ),
       supabase.from('ssx_ledger').select('reason').eq('user_id', uid).like('reason', 'profile_q:%'),
+      // 03d3: each skin's level is its number of live animations
+      supabase.from('ssx_animations').select('avatar_id').eq('user_id', uid).eq('status', 'ready').limit(500),
     ]);
+    const levels = new Map<string, number>();
+    for (const r of (anims.data ?? []) as { avatar_id: string | null }[]) if (r.avatar_id) levels.set(r.avatar_id, (levels.get(r.avatar_id) ?? 0) + 1);
     const p = (profile ?? {}) as { active_avatar_id?: string | null; active_preset?: string | null; onboarding?: { profile_answers?: Record<string, string> } | null };
     const avatars: OwnAvatar[] = await Promise.all(
       ((rows ?? []) as AvatarRow[]).map(async (r) => ({
@@ -257,6 +270,7 @@ async function loadAvatar(uid: string): Promise<AvatarState> {
         approved: r.approved,
         verified: !!r.verified,
         created_at: r.created_at,
+        level: levels.get(r.id) ?? 0,
       })),
     );
     const preset = p.active_preset && AVATAR_PRESETS.includes(p.active_preset) ? p.active_preset : null;
@@ -276,14 +290,26 @@ async function loadAvatar(uid: string): Promise<AvatarState> {
 }
 
 // Sprite sheets are extra too: without the 03d table the avatar is the still PNG and moves by glitch.
-async function loadSheets(uid: string, avatarId: string | null): Promise<Pick<Game, 'sheets' | 'walkRequest'>> {
-  const none = { sheets: {}, walkRequest: null };
+// The default skin (03d3): its sheets and back view are repo files under /avatars/.
+function repoSkin(): Pick<Game, 'sheets' | 'walkRequest' | 'back'> {
+  const sheets: Game['sheets'] = {};
+  for (const kind of ['idle', 'walk'] as const) {
+    const sh = DEFAULT_SKIN.sheets[kind];
+    const fit = sh && readFit(sh.fit);
+    if (sh && fit) sheets[kind] = { ...sh, url: presetUrl(sh.url), fit, pad: 0 };
+  }
+  return { sheets, walkRequest: null, back: DEFAULT_SKIN.back ? presetUrl(DEFAULT_SKIN.back) : null };
+}
+
+async function loadSheets(uid: string, avatarId: string | null, preset: string | null = null): Promise<Pick<Game, 'sheets' | 'walkRequest' | 'back'>> {
+  const none = { sheets: {}, walkRequest: null, back: null };
+  if (preset === DEFAULT_SKIN.file || (!avatarId && !preset)) return repoSkin();
   if (!avatarId) return none;
   try {
     const rows = (ok(
       await supabase
         .from('ssx_animations')
-        .select('id, kind, status, sheet_path, cols, rows, fps, fit, due_at, price, created_at')
+        .select('id, kind, name, status, sheet_path, cols, rows, fps, fit, due_at, price, created_at')
         .eq('user_id', uid)
         .eq('avatar_id', avatarId)
         .order('created_at', { ascending: false })
@@ -291,6 +317,7 @@ async function loadSheets(uid: string, avatarId: string | null): Promise<Pick<Ga
     ) ?? []) as {
       id: string;
       kind: string;
+      name: string | null;
       status: 'requested' | 'ready' | 'refunded';
       sheet_path: string | null;
       cols: number | null;
@@ -312,7 +339,12 @@ async function loadSheets(uid: string, avatarId: string | null): Promise<Pick<Ga
       sheets[kind] = { url, cols: r.cols!, rows: r.rows!, fps: Number(r.fps) || 8, fit, pad: light ? animationConfig.half_sheet.pad_px : 0 };
     }
     const open = sheets.walk ? undefined : rows.find((x) => x.kind === 'walk' && x.status !== 'ready');
-    return { sheets, walkRequest: open ? { id: open.id, status: open.status as WalkRequest['status'], due_at: open.due_at, price: open.price } : null };
+    const backRow = rows.find((x) => x.kind === 'custom' && x.name === BACK_NAME && x.status === 'ready' && x.sheet_path);
+    return {
+      sheets,
+      walkRequest: open ? { id: open.id, status: open.status as WalkRequest['status'], due_at: open.due_at, price: open.price } : null,
+      back: backRow ? await signedFileUrl(backRow.sheet_path!).catch(() => null) : null,
+    };
   } catch {
     return none;
   }
@@ -392,7 +424,7 @@ const LOADERS: Record<Part, (uid: string) => Promise<Partial<Game>>> = {
   room: loadRoom,
   avatar: async (uid) => {
     const state = await loadAvatar(uid);
-    return { ...state, ...(await loadSheets(uid, state.avatar?.id ?? null)) };
+    return { ...state, ...(await loadSheets(uid, state.avatar?.id ?? null, state.preset)) };
   },
 };
 
@@ -543,6 +575,9 @@ export async function sendDump(text: string, inputType: 'text' | 'voice', photo?
 // A photo counts as taken now when it came from the camera a moment ago (03d2, 03f).
 export const LIVE_MS = 2 * 60 * 1000;
 export const isLive = (file: File, camera: boolean) => camera && Date.now() - file.lastModified < LIVE_MS;
+
+// Upgrade skin level 1 (03d3): the back view. Polled like any avatar job (avatarStatus).
+export const startUpgrade = (avatarId: string, level: 1) => post<{ job_id: string; cost: number }>('/api/avatar', { action: 'upgrade', avatar_id: avatarId, level });
 
 export const completeMission = (missionId: string) => post('/api/mission/check', { mission_id: missionId, tz_offset_min: tzOffsetMin() });
 

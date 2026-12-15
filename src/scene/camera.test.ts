@@ -86,3 +86,18 @@ describe('walkable tiles at 1x (03d)', () => {
     expect(offscreenTiles(1280, 720)).toEqual([]);
   });
 });
+
+describe('the My Avatar zoom curve (03d3)', () => {
+  it('does about 90% in the first second, then creeps to the end', async () => {
+    const { twoStage, AVATAR_ZOOM } = await import('./camera');
+    expect(twoStage(0).e).toBe(0);
+    expect(twoStage(AVATAR_ZOOM.fast_seconds).e).toBeCloseTo(AVATAR_ZOOM.fast_share, 5);
+    expect(twoStage(AVATAR_ZOOM.fast_seconds / 2).e).toBeGreaterThan(0.6 * AVATAR_ZOOM.fast_share);
+    const mid = twoStage(AVATAR_ZOOM.fast_seconds + AVATAR_ZOOM.settle_seconds / 2);
+    expect(mid.e).toBeGreaterThan(AVATAR_ZOOM.fast_share);
+    expect(mid.done).toBe(false);
+    const end = twoStage(AVATAR_ZOOM.fast_seconds + AVATAR_ZOOM.settle_seconds);
+    expect(end.e).toBeCloseTo(1, 5);
+    expect(end.done).toBe(true);
+  });
+});

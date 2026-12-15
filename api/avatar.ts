@@ -8,6 +8,7 @@ import {
   AvatarError,
   avatarPrice,
   createAvatar,
+  createBackView,
   createOutfit,
   discardAvatar,
   keepAvatar,
@@ -85,6 +86,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (typeof body.avatar_id !== 'string' || !UUID.test(body.avatar_id)) return res.status(400).json({ error: 'bad avatar id' });
         await (body.action === 'keep' ? keepAvatar : discardAvatar)(userId, body.avatar_id);
         return res.status(200).json({ ok: true });
+      }
+
+      // 03d3: upgrade skin, level 1 (the back view). Polled like any avatar job.
+      case 'upgrade': {
+        if (typeof body.avatar_id !== 'string' || !UUID.test(body.avatar_id)) return res.status(400).json({ error: 'bad avatar id' });
+        if (body.level !== 1) return res.status(400).json({ error: 'that level is not open yet' });
+        const { jobId, cost } = await createBackView({ userId, avatarId: body.avatar_id });
+        return res.status(200).json({ job_id: jobId, cost });
       }
 
       case 'renormalize': {

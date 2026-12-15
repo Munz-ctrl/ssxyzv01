@@ -20,6 +20,12 @@ export interface AvatarConfig {
   stale_seconds: number;
   presets: { files: string[] }; // 03d2: avatars anyone can stand in, files in public/avatars
   outfit: { prompt: string; text_max: number }; // 03d2: edit avatar
+  // 03d3: upgrade skin. Level 1 is a back view made with the same template swap.
+  upgrade: {
+    top_level: number;
+    levels: { level: number; name: string; adds: string; locked?: boolean }[];
+    back: { enabled: boolean; template: string; prompt: string; front_faces: string };
+  };
 }
 
 const read = (file: string) => JSON.parse(readFileSync(join(process.cwd(), 'config', file), 'utf8'));

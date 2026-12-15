@@ -157,3 +157,13 @@ export function offscreenTiles(width: number, height: number): Tile[] {
   }
   return out;
 }
+
+// 03d3: the My Avatar zoom. Most of the move happens fast (ease out), then the rest creeps in.
+// Returns how far along the move is (0..1) after `seconds`, and whether it has finished.
+export const AVATAR_ZOOM = MOVES.my_avatar_zoom;
+export function twoStage(seconds: number, c = AVATAR_ZOOM): { e: number; done: boolean } {
+  const out = (t: number, p: number) => 1 - (1 - Math.min(1, Math.max(0, t))) ** p;
+  if (seconds < c.fast_seconds) return { e: c.fast_share * out(seconds / c.fast_seconds, 3), done: false };
+  const t = (seconds - c.fast_seconds) / c.settle_seconds;
+  return { e: c.fast_share + (1 - c.fast_share) * out(t, 2), done: t >= 1 };
+}

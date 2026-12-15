@@ -2,6 +2,39 @@
 
 Newest first.
 
+## 2026-12-15: brief 03d3, My Avatar v2 (built, not deployed)
+
+`npm run typecheck` and `npm run build` pass, and 187 tests pass. The new tests cover the 4 facings (`shared/walk.test.ts`) and the zoom curve (`src/scene/camera.test.ts`). I checked it in a mocked session in headless Chrome, portrait 390 x 844 and landscape 844 x 390 (screens: `docs/screens/03d3-*.png`). No migration.
+
+**1. Profile questions in Memory.** They sit at the top of Memory with the progress bar, and still pay `profile_question` (50) once each. Only unanswered questions show; once all are answered, the bar and the block go away and the answers stay editable as memory entries (`src/components/ProfileQuestions.tsx`).
+
+**2. Layout.**
+- **Banner:** My Avatar has no top block now. The name and level (`munzir · lv 2`, the player's level from the HUD) sit on a pale plinth just under the avatar's feet, drawn by Scene and following zoom and pan, so the banner never covers the avatar.
+- **Bottom block:** `[ x ]`, the skin belt, then `[ new avatar ]` (the outfit change, was "edit avatar") and `[ upgrade skin ]` (was "enhance"). Skills & stats is gone. A swipe down on the block, `[ x ]` or tapping the avatar again still close it.
+- **Levels:** every belt preview shows its level in a strip along its bottom: `lv 0` to `lv 2`, or `lv max` for the default skin.
+
+**3. Camera.**
+- Portrait frames the avatar's middle at 42% of the screen height (`my_avatar_frame`). In the run the banner ends at 524 px and the bottom block starts at 631 px. Landscape keeps the avatar left of the panel.
+- **Zoom curve:** in `config/camera.json` > `moves.my_avatar_zoom`, 90% of the move in 1 s with a fast ease out, then the last 10% over 8 s. Closing uses the same curve.
+  - Measured on the banner: about 52% at 0.25 s, 79% at 0.5 s, 90% at 1 s, then 3 px more over the next 8 s.
+  - If the avatar walks during the slow part, it ends and the follow camera takes over.
+
+**4. Upgrade skin.**
+- Levels come from `config/avatar.json` > `upgrade`: 1 back view (4 directions), 2 side views (locked), 3 walk (the 03d hand-made request, moved here unchanged).
+- **Level 1** costs `costs.skin_level_1` (150, a placeholder). `/api/avatar` `{ action: 'upgrade', level: 1 }` runs the same steps as the avatar maker: template swap with the back-view template plus the skin's raw front, cutout, normalize. It is an avatar job, so the existing polling, the `...` bubble and "one at a time" all apply.
+  - The result is saved as an `ssx_animations` row (`kind custom`, `name back`, one frame), so it counts toward the skin's level. The skin stays active, and the cubes are charged only when it is done.
+- **4 facings:** with a back view, the still avatar picks the nearest of 4 diagonals: the front, the front mirrored, the back, the back mirrored. A walk or idle sheet, when there is one, still wins. Which way the front faces is `upgrade.back.front_faces` (set to `down-left`; please check against the template). `03d3-facings.png` shows all four, with a blue-tinted copy of the front standing in for a real back view.
+- **Off for now:** `agent/refs/avatar-back-template.png` is not in the repo, so `upgrade.back.enabled` is false. The level shows "not open yet" and the server refuses (it also refuses while the file is missing). Nothing else changes. To turn it on: add the template, set `enabled: true`, and check the prompt in `upgrade.back.prompt`.
+
+**5. Default skin.** `config/avatar.json` > `default_skin` lists the mannequin's sheets and back view as files under `public/avatars/`. They are empty until Munzir provides them. A skin now loads from repo files as well as storage: picking the mannequin (or having nothing picked) uses those files, and it shows `lv max`, with every level marked "included".
+
+**Decisions to check:**
+- **Banner level:** the level on the banner is the player's level, not the skin's (the skin's level is on its belt preview).
+- **Two "new avatar" titles:** `[ new avatar ]` opens the outfit change (same you, new clothes), and the belt's `[ + ]` still opens the maker from photos. Both sheets say "new avatar". On a preset, `[ new avatar ]` offers `[ from photos ]`.
+- **Where the back view lives:** it is an animation row and not a new column, so no migration was needed.
+
+**Not checked:** a real back view (no template), a phone.
+
 ## 2026-12-15: brief 03y3, playtest fixes (built, not deployed)
 
 `npm run typecheck` and `npm run build` pass. 184 tests pass; 7 of them are new: `shared/dates.test.ts`, plus new and longer cases in `api/_lib/dump-flow.test.ts`. I checked every item in a mocked session in headless Chrome at 390 x 844, with every Supabase and `/api` call stubbed (screens: `docs/screens/03y3-*.png`). Nothing ran against the real database, the real agents or Replicate.

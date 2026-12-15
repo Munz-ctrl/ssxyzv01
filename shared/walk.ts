@@ -261,3 +261,23 @@ export function smoothPath(g: Grid, points: Point[], clearance: number): Point[]
 export function tileAt(g: Grid, [x, z]: Point): Tile {
   return [Math.min(g.width - 1, Math.max(0, Math.floor(x))), Math.min(g.depth - 1, Math.max(0, Math.floor(z)))];
 }
+
+// Upgrade skin level 1 (03d3): front and back, each mirrored, give 4 diagonal facings. A move
+// straight along a screen axis keeps the side (or the vertical) it had.
+export type Diagonal = 'down-left' | 'down-right' | 'up-left' | 'up-right';
+export function diagonalOf(f: Facing8, last: Diagonal): Diagonal {
+  const [v, h] = last.split('-') as ['down' | 'up', 'left' | 'right'];
+  if (f === 'down' || f === 'up') return `${f}-${h}`;
+  if (f === 'left' || f === 'right') return `${v}-${f}`;
+  return f;
+}
+
+// Which picture shows for a diagonal, given the way the front cutout faces: the front or the back
+// view, and whether it is drawn mirrored. The back view faces the opposite diagonal.
+export function stillFor(d: Diagonal, front: Diagonal): { back: boolean; mirror: boolean } {
+  const [fv, fh] = front.split('-');
+  const [v, h] = d.split('-');
+  const back = v !== fv;
+  const faces = back ? (fh === 'left' ? 'right' : 'left') : fh;
+  return { back, mirror: h !== faces };
+}

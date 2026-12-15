@@ -51,7 +51,8 @@
     "new_space_live_photo": 100,
     "new_space_upload": 1000,
     "walk_animation": 2000,
-    "item": 20
+    "item": 20,
+    "skin_level_1": 150
   },
   "agent": {
     "model": "claude-haiku-5-5",
@@ -94,5 +95,6 @@
     "note": "Only where proof matters: owned items, new avatar, location.",
     "live_photo_item": 5,
     "gps_location": 3
-  }
+  },
+  "skin_level_note": "Upgrade skin (brief 03d3). skin_level_1 (the back view) is a placeholder until the economy session. The walk is a later level and keeps costs.walk_animation."
 }

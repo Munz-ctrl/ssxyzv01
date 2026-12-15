@@ -923,6 +923,8 @@ export function App() {
         onPick: pick,
         onHoldEdit: game && room ? enterEdit : undefined,
         sheets: picked ? NO_SHEETS : game?.sheets,
+        avatarBack: picked ? null : (game?.back ?? null),
+        plinth: slot === 'avatar' && game ? `${name} · lv ${level}` : null,
         onAvatar: game ? avatarTapped : undefined,
         avatarOpen: slot === 'avatar',
         onCloseObject: closeObject,
@@ -981,6 +983,7 @@ export function App() {
             onPlace={placeFromMemory}
             onPlaceStored={placeStored}
             onOptions={windowObject ? windowOptions : undefined}
+            onProfile={profileDone}
           />
         )}
         {game && slot === 'history' && <History game={game} onClose={closeWindow} onOptions={windowObject ? windowOptions : undefined} admin={admin} onRetry={retryInput} />}
@@ -990,7 +993,6 @@ export function App() {
             start={making ? 'new' : 'home'}
             working={!!avatarJob}
             onClose={() => setPanel('default')}
-            onDone={profileDone}
             onSwitch={(c) => void switchAvatar(c)}
             onStarted={avatarStarted}
             walk={{ live: !!game.sheets.walk, request: game.walkRequest, price: cubeRules.costs.walk_animation, wallet: game.wallet }}

@@ -27,10 +27,22 @@
     "tap_note": "A tap is judged by distance only (03p): a press that moves less than 8 px is a tap however slow. Past edit_hold_shows_after_ms (only where a hold does something) the ring and hold sound start and the press is a hold instead.",
     "hold_note": "Press and hold the room this long (not moving more than the slop) to enter edit mode.",
     "my_avatar_frame": {
-      "portrait": [0.5, 0.62],
-      "landscape": [0.29, 0.5]
+      "portrait": [
+        0.5,
+        0.42
+      ],
+      "landscape": [
+        0.29,
+        0.5
+      ]
     },
-    "my_avatar_note": "Where the focused avatar's middle sits on screen (fractions of width, height) while My Avatar is open: portrait between the top and bottom blocks, landscape left of the right panel."
+    "my_avatar_note": "Where the focused avatar's middle sits on screen (fractions of width, height) while My Avatar is open. 03d3: portrait in the middle or a little above, clear of the bottom block (the questions moved to Memory, so there is no top block); landscape left of the right panel.",
+    "my_avatar_zoom": {
+      "note": "The My Avatar zoom (brief 03d3): fast_share of the move happens in fast_seconds with a fast ease out, the rest creeps in over settle_seconds, barely noticeable. Closing has the same shape. A walk or a pan during the creep ends it.",
+      "fast_seconds": 1,
+      "fast_share": 0.9,
+      "settle_seconds": 8
+    }
   },
   "room": {
     "size_m": [

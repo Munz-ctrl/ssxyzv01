@@ -57,5 +57,41 @@
     "note": "Edit avatar (brief 03d2): same model as generate, but the template is the player's current avatar, and only the clothes change.",
     "prompt": "The first image is a person standing on a plain light gray background. Keep that image exactly as it is: the same person, face, hair, skin, build, height, pose, facing direction, camera angle, framing, position and size in the frame, the same plain light gray background and soft shadow under the feet. Change only their clothes and shoes to the new outfit described below or shown in the other photos. Photorealistic. Nothing else in the image: no other people, no grid, no props, no text.",
     "text_max": 160
+  },
+  "upgrade": {
+    "note": "Upgrade skin (brief 03d3, docs/ANIMATION.md 'Upgrade levels'). A skin's level is how many animations it has: level 0 is the front cutout, every ready ssx_animations row for the skin adds one. The default skin ships with everything and counts as the top level.",
+    "top_level": 3,
+    "levels": [
+      {
+        "level": 1,
+        "name": "back view",
+        "adds": "4 directions"
+      },
+      {
+        "level": 2,
+        "name": "side views",
+        "adds": "8 directions",
+        "locked": true
+      },
+      {
+        "level": 3,
+        "name": "walk",
+        "adds": "idle and walk, made by hand within 72 h"
+      }
+    ],
+    "back": {
+      "enabled": false,
+      "enabled_note": "Off until the back-view template from the reference rig is in the repo at `template`. Turn on when it is; the server also refuses while the file is missing.",
+      "template": "agent/refs/avatar-back-template.png",
+      "prompt": "The first image is a mannequin seen from behind, standing on a plain light gray background. Replace the mannequin with the person in the second image, seen from behind: the same person, hair, build and outfit, turned around. Keep the first image exactly as it is: same camera angle, same framing, same pose and facing direction, same position and size in the frame, same plain flat light gray background, same soft shadow under the feet. Full body, feet in the same place. Photorealistic. Nothing else in the image: no other people, no grid, no props, no text.",
+      "front_faces": "down-left",
+      "front_faces_note": "Which diagonal the front cutout faces on screen. Its mirror faces the other way; the back view faces the opposite diagonal and its mirror the last one."
+    }
+  },
+  "default_skin": {
+    "note": "The default mannequin (brief 03d3) ships with every animation from repo files. Until Munzir provides them, sheets is empty and it stays a still image; it already counts as the top level. Each sheet: { url under /avatars/, cols, rows, fps, fit }.",
+    "file": "avatar_00_placeholdermaniquin.png",
+    "back": null,
+    "sheets": {}
   }
 }
