@@ -113,3 +113,6 @@ export function readFit(value: unknown): Fit | null {
   if (Array.isArray(v.rows) && v.rows.length <= 8 && v.rows.every((r) => Array.isArray(r) && ok(r[0]) && ok(r[1]))) fit.rows = v.rows.map((r) => [r[0], r[1]]);
   return fit;
 }
+
+// The half-size WebP stored beside a published sheet (03p). The room loads this one.
+export const halfPath = (sheetPath: string) => sheetPath.replace(/\.png$/i, '') + '.half.webp';

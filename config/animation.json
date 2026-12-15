@@ -47,6 +47,12 @@
     "tile": [1, 4],
     "size_m": 0.5
   },
+  "half_sheet": {
+    "note": "03p: when a sheet is published a half-size WebP is stored beside it (<name>.half.webp) and the room loads that one; the original PNG is kept. pad_px of clear space goes around every frame so mipmaps never mix in the next frame. 8 x (400 + 2 x 4) = 3264 px wide for a template walk sheet, inside a 4096 px GPU limit.",
+    "scale": 0.5,
+    "pad_px": 4,
+    "quality": 90
+  },
   "sheet": {
     "note": "Import checks. A legacy sheet may have a few stray pixels past the grid; frames are width / cols.",
     "canvas_px": [800, 1000],

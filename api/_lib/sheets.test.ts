@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { ankleDrift, checkGrid, fitSheet, frameAt, framePlane, frameUv, readFit } from '../../shared/sheet.js';
-import { inspectSheet } from './sheets.js';
+import { ankleDrift, checkGrid, fitSheet, frameAt, framePlane, frameUv, halfPath, readFit } from '../../shared/sheet.js';
+import { animationConfig, halfSheet, inspectSheet } from './sheets.js';
 import { avatarSpec } from './tools/avatarConfig.js';
 
 const spec = (() => {
@@ -89,4 +89,26 @@ describe('importing sheets (03d)', () => {
     expect((await inspectSheet(empty, 'idle', 1.8)).errors).toContain('no figure in the first down frame');
     expect((await inspectSheet(empty, 'walk', 1.8)).ok).toBe(false);
   }, 30000);
+});
+
+describe('the half-size sheet the room loads (03p)', () => {
+  it('halves every frame, pads it clear and stays under the GPU limit', async () => {
+    const png = readFileSync('assets-src/animations/munz-legacy/walk.png');
+    const half = await halfSheet(png, 8, 8);
+    const { pad_px: pad } = animationConfig().half_sheet;
+    expect(half.width).toBe(8 * (Math.round(5080 / 8 / 2) + 2 * pad));
+    expect(half.height).toBe(8 * (Math.round(6354 / 8 / 2) + 2 * pad));
+    expect(Math.max(half.width, half.height)).toBeLessThanOrEqual(4096);
+    expect(half.webp.length).toBeLessThan(png.length / 4);
+    // the padding between frames is clear
+    const { data, info } = await sharp(half.webp).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const cw = half.width / 8;
+    for (let y = 0; y < info.height; y += 7) {
+      for (const x of [cw - 1, cw, 3 * cw - 2, 3 * cw + 1]) expect(data[(y * info.width + x) * 4 + 3]).toBe(0);
+    }
+  }, 60000);
+
+  it('names the light copy beside the original', () => {
+    expect(halfPath('u/animations/abc.png')).toBe('u/animations/abc.half.webp');
+  });
 });

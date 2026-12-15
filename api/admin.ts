@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import type { SheetKind } from '../shared/sheet.js';
+import { halfPath, type SheetKind } from '../shared/sheet.js';
 import { refundOverdue, supabaseAnimStore, type AnimRow } from './_lib/animations.js';
 import { admin, must, requireUser, walletTotal } from './_lib/http.js';
-import { readFile, signedUrl, uploadSlot } from './_lib/jobs.js';
-import { animationConfig, inspectSheet } from './_lib/sheets.js';
+import { readFile, signedUrl, upload, uploadSlot } from './_lib/jobs.js';
+import { animationConfig, halfSheet, inspectSheet } from './_lib/sheets.js';
 
 // POST /api/admin (brief 03d): Munzir's animation desk. Only user ids in ADMIN_USER_IDS get in;
 // everyone else gets a plain 404, so the page does not show it exists.
@@ -12,7 +12,8 @@ import { animationConfig, inspectSheet } from './_lib/sheets.js';
 //   { action: 'upload_url', avatar_id }                  a one-time upload slot in that player's folder
 //   { action: 'inspect', avatar_id, kind, path, cols?, rows?, fps? }  size, grid, alpha, fit, drift + preview url
 //   { action: 'publish', avatar_id, kind, path, request_id?, name?, cols?, rows?, fps? }
-//        fits again on the server and makes it live: the request turns `ready`, or a new ready row
+//        fits again on the server and makes it live: the request turns `ready`, or a new ready row.
+//        A half-size WebP goes beside it (<name>.half.webp, 03p): the room loads that one.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KINDS: SheetKind[] = ['idle', 'walk', 'custom'];
@@ -98,7 +99,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const kind = KINDS.includes(body.kind as SheetKind) ? (body.kind as SheetKind) : null;
     if (!kind) return res.status(400).json({ error: 'pick idle, walk or custom' });
     if (!sheetPathOk(body.path, av.user_id)) return res.status(400).json({ error: 'upload the sheet first' });
-    const report = await inspectSheet(await readFile(body.path), kind, Number(av.height_m ?? 1.8), { cols: body.cols, rows: body.rows, fps: body.fps });
+    const png = await readFile(body.path);
+    const report = await inspectSheet(png, kind, Number(av.height_m ?? 1.8), { cols: body.cols, rows: body.rows, fps: body.fps });
 
     if (body.action === 'inspect') {
       return res.status(200).json({ report, preview: report.ok ? await signedUrl(body.path) : null, config: animationConfig() });
@@ -106,6 +108,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (body.action === 'publish') {
       if (!report.ok) return res.status(400).json({ error: report.errors[0] ?? 'the sheet did not pass', report });
+      // the light copy first: if it fails the room falls back to the original, so it is only logged
+      try {
+        const half = await halfSheet(png, report.cols, report.rows);
+        await upload(halfPath(body.path), half.webp, 'image/webp');
+      } catch (err) {
+        console.error('[admin] half-size sheet failed:', err instanceof Error ? err.message : 'unknown');
+      }
       const fields = {
         sheet_path: body.path,
         cols: report.cols,

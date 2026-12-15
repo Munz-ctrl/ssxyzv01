@@ -12,6 +12,7 @@ export interface AnimationConfig {
   idle: { fps: number; frames: number; rows: string[]; ping_pong: boolean };
   walk: { fps: number; frames: number; rows: string[]; speed_m_per_s: number };
   sheet: { max_bytes: number; min_frame_px: number; max_ankle_drift_px: number };
+  half_sheet: { scale: number; pad_px: number; quality: number };
 }
 
 let config: AnimationConfig | null = null;
@@ -110,4 +111,37 @@ export async function inspectSheet(png: Buffer, kind: SheetKind, heightM: number
   if (marks.flat().some((m) => m.top < 2)) report.warnings.push('a head touches the top of its cell');
   report.ok = true;
   return report;
+}
+
+// The copy the room loads (03p): every frame at half size, with pad_px of clear space around it so
+// the GPU's smaller mip levels never mix in the next frame, as one WebP. A full walk sheet would
+// take about 205 MB of GPU memory; this one about a quarter of that. The original stays for later.
+export async function halfSheet(png: Buffer, cols: number, rows: number): Promise<{ webp: Buffer; width: number; height: number }> {
+  const { scale, pad_px: pad, quality } = animationConfig().half_sheet;
+  const img = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width, height } = img.info;
+  const fw = width / cols;
+  const fh = height / rows;
+  const w = Math.floor(fw);
+  const h = Math.floor(fh);
+  const iw = Math.round(fw * scale);
+  const ih = Math.round(fh * scale);
+  const cw = iw + 2 * pad;
+  const ch = ih + 2 * pad;
+  const outW = cw * cols;
+  const outH = ch * rows;
+  const out = Buffer.alloc(outW * outH * 4); // all clear
+  for (let r = 0; r < rows; r++) {
+    for (let k = 0; k < cols; k++) {
+      const x0 = Math.min(Math.round(k * fw), width - w);
+      const y0 = Math.min(Math.round(r * fh), height - h);
+      const small = await sharp(Buffer.from(cell(img.data, width, x0, y0, w, h)), { raw: { width: w, height: h, channels: 4 } })
+        .resize(iw, ih, { fit: 'fill' })
+        .raw()
+        .toBuffer();
+      for (let y = 0; y < ih; y++) small.copy(out, ((r * ch + pad + y) * outW + k * cw + pad) * 4, y * iw * 4, (y + 1) * iw * 4);
+    }
+  }
+  const webp = await sharp(out, { raw: { width: outW, height: outH, channels: 4 } }).webp({ quality, alphaQuality: 100, effort: 4 }).toBuffer();
+  return { webp, width: outW, height: outH };
 }
