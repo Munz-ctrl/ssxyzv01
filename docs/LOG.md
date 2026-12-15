@@ -2,6 +2,67 @@
 
 Newest first.
 
+## 2026-12-15: brief 03p, smoothness (built, not deployed)
+
+`npm run typecheck` and `npm run build` pass. 177 tests pass; 13 of them are new, in `src/lib/game.test.ts`, `src/scene/activity.test.ts` and `api/_lib/sheets.test.ts`. No new features. No migration.
+
+**How it was measured.** Add `?perf=1` to the URL: a line at the bottom shows frames per second, Scene renders per second (and the total), requests since the last second and the last load in ms. The numbers below come from a mocked session in headless Chrome, 390 x 844 at dpr 2. Every Supabase and `/api` call was answered by a stub after 90 ms. The GPU was software (swiftshader), so frame counts are comparable with each other, not with a phone. Frames and renders are counted over each step plus 3 s after it.
+
+| step | before | after |
+| --- | --- | --- |
+| standing still, 3 s | 46 frames (about 15 fps) | **0 frames** |
+| open mission center | 2 Scene renders, 31 frames | **0 renders, 0 frames** |
+| check a daily | 38 Scene renders, 19 requests, tick after 435 ms | **0 renders, 1 request, tick after 25 to 66 ms** |
+| edit a memory entry | 8 Scene renders, 19 requests, saved after 560 ms | **0 renders, 1 request, saved after 31 ms** |
+| walk across the room | 10 Scene renders | **0 renders** (56 to 67 frames over 4 s, the same as before) |
+| slow tap (700 ms press) | 6 renders, the avatar walked | 0 renders, the avatar walks |
+| first load | loadGame 1271 ms, 21 requests | loadGame 773 to 1300 ms, 21 to 22 requests (the same work, the mock varies) |
+
+The cube count-up after a check takes 1.7 s either way: it is the animation, not a wait.
+
+**Part 1: no full reloads.**
+- `loadGame` is now six small loaders (`loadParts`): wallet, missions, memory, history, room and avatar. The full load runs only on start, sign-in, and coming back to the tab after more than 30 s away.
+- **Checking a mission** ticks at once and the reward starts counting from the mission's own price; when the server answers, the count runs on to the real total (the mock answers 15 for a +5 daily and the overlay ends at +15). Then the wallet comes from the answer, and only the missions reload (not for a daily). If the server refuses, the tick goes back and the reason shows (`03p-check-at-once.png`).
+- **Mission edits** (add, rename, move, remove) and **memory edits** (add, update, remove) show at once, with the same title cleaning the server uses (moved to `shared/missions.ts`). A new entry has a temporary id until the server answers; it cannot be tapped until then. On an error the change is undone and the reason shows.
+- **Polls:** an object job reloads objects and the wallet when it finishes. A surface job patches the room and reloads the wallet. An avatar job reloads the avatar and the wallet. Objects and surfaces are charged when the job finishes, which is why the wallet reloads then.
+- **Stable pieces:** a reload keeps unchanged rows as the same objects and returns the same game when nothing changed (`mergeGame`), and Scene's callbacks never change, so a reload of missions does not touch the room.
+
+**Part 2: walking.**
+- Scene is wrapped in `memo`. The avatar's tile lives in the walker, and Scene sets state only when the set of walls that should be cut away changes (`cutKey`).
+- The 2-tile auto-close for an open object runs in the frame loop (`Reach`), on frames the walk draws anyway.
+- Walls memoise their runs, heights and cut state.
+
+**Part 3: taps.**
+- A tap is judged by distance only (8 px). A slow press is still a tap. What the tap will do is decided when the finger goes down, and that thing lights up at once: an object or the avatar glows brighter, and a floor tile gets a white mark that fades after release. The action still happens on release.
+- A hold is only set up where a hold does something (entering edit mode). The ring and hold sound start after `edit_hold_shows_after_ms` (800 ms, in `config/camera.json`); from then on the press is a hold and is no longer a tap, and releasing early cancels both. Pointer capture is taken only for a drag, a pinch or a hold.
+- The first tap after the app opens works (in the run it is the walk across the room).
+
+**Part 4: frames.**
+- Nothing invalidates forever now. The glows on objects, boxes, the test box and the avatar outline pulse for 6 s after anything happens (a tap, a walk, a new object), then ease to rest and stop asking for frames. Standing still draws 0 frames. The idle sheet draws only at its own fps, on a timer.
+- In dev, or with `?perf=1`, a watchdog warns in the console if a walk, a glow or the camera says it is moving but no frame is drawn or waiting for 200 ms. No warnings in the final runs.
+
+**Part 5: sheets.**
+- When an admin publishes a sheet, `/api/admin` also stores `<name>.half.webp` beside it. Every frame is at half size with 4 px of clear space around it (`half_sheet` in `config/animation.json`). The original PNG is kept. The room signs the half path first and plays from the original if it is missing, so sheets published before 03p keep working. No live sheets exist yet (`ssx_animations` is empty), so nothing needs to be backfilled.
+- **The legacy walk** (`assets-src/animations/munz-legacy/walk.png`, 5080 x 6354, 8 x 8): the PNG is 7.6 MB; the half WebP is 2608 x 3240 and 0.58 MB. GPU memory goes from about 129 MB to about 45 MB with mipmaps. Making it takes about 2.2 s on the server. Strips of the avatar mid-walk: `03p-legacy-walk-half-webp.png` and `03p-legacy-walk-original-png.png`. They look the same at this size, and no frame shows any of its neighbour.
+- **Mipmaps are kept.** The padding stops the next frame bleeding in, and alpha is premultiplied before the mips are made (and undone in the shader), so edges do not get dark halos. Zoomed out, the figure stays smooth instead of sparkling.
+- No texture is larger than `gl.capabilities.maxTextureSize`: a bigger image is scaled down on a canvas first.
+- The walk sheet loads after the room is up (when the browser is idle). Until it arrives a walk is a glitch move.
+
+**Part 6: small checks.**
+- **dpr:** phones (coarse pointer) draw at most 1.75 device px per css px; desktops keep 2. In the run, 1.75 drew about 20% more frames over the same walk (81 against 67). Side by side, upscaled to a 3x screen, the difference is a barely softer shirt print (`03p-dpr-2-vs-1.75.png`).
+- **First sound:** the audio context is made on the first touch, and that touch also plays one silent sample and makes the noise buffers, so the sound on release does not wait. Noise buffers are made once and kept.
+- **Fetches:** each image was fetched once and each path signed once (the sign cache also shares a request already in flight).
+
+**Decisions to check:**
+1. **Glows rest when nothing happens.** 03y said "never a static glow". The brief wins: standing still has to draw nothing but idle frames, so after 6 s quiet the glow holds steady at its middle brightness and pulses again on the next tap or walk.
+2. **Hold threshold is 800 ms.** I tried 600 ms; a slow tap of 700 ms then became a hold. 800 ms keeps 700 ms presses as taps and the full hold is still 3 s.
+3. **No migration for the half sheet.** Its path comes from the sheet's path by a fixed rule (`halfPath` in `shared/sheet.ts`).
+
+**Not done or not checked:**
+- Nothing ran on a real phone or a real GPU. The frame counts come from a software renderer.
+- The half sheet has not been made by the real admin publish yet, only by the same function in a script and a unit test.
+- Landscape was not measured.
+
 ## 2026-12-06: brief 03f, objects (built, migration applied, not deployed)
 
 `npm run typecheck` and `npm run build` pass. 164 tests pass; 13 of them are new, in `shared/objects.test.ts`, `api/_lib/tools/makeObject.test.ts` and `src/scene/Objects.test.ts`. Checked in a mocked session in headless Chrome at 390 x 844. Every `/api/objects` and `/api/dump` call was answered by a stub, with drawn stand-in cutouts. Screens are in `docs/screens/03f-*.png`. **Nothing has run against the real database, the object agent or Replicate yet.**
