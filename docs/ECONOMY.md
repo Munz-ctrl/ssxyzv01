@@ -20,5 +20,9 @@ Munzir, Dec 5: the economy needs its own session before any farming guard or pri
 - Guards: what stops tapping `done` on big missions (agent verification, minimum age, proof), and how much that matters while Munzir is the only player.
 - AI cost per action vs its price, so paid generations never lose money.
 
+- Daily rewards scale with effort (Munzir, Dec 15): "apply to 2 jobs" should pay more than "get out of bed". Dailies are not all capped at the same small amount.
+- Space unlocks: players start with a small area and unlock more of the grid. What does a tile or a block of tiles cost?
+- Upgrade skin levels (`docs/ANIMATION.md`): what level 1 (back view) and level 2 (8 directions) cost.
+
 ## Today
 All numbers live in `config/cubes.json` (placeholders). A scale change is one config edit, no code.

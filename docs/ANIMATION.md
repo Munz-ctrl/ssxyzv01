@@ -62,3 +62,11 @@ Test on Munzir's own avatar first.
 
 ## Later: 3D generation and rigging
 Avatar image to a 3D model (Tripo, Hyper3D Rodin), auto-rig (Mixamo, or the generator's own rigging), animate with the same Mixamo clips, render from SSX_CAM_v1: any number of animations per avatar with no per-frame work, and possibly real-time 3D avatars instead of sprites. Waits until generated models are faithful enough to the player's face and outfit; until then sprites from the real photo look more like the player.
+
+## Upgrade levels (Munzir, Dec 15)
+`[ upgrade skin ]` in My Avatar (03d3). A skin's level is how many animations it has.
+- **Level 0:** the front cutout (what the avatar maker makes).
+- **Level 1:** a generated back view. Front and back, each mirrored, give 4 diagonal facings. Needs a back-view template from the reference rig.
+- **Level 2 (optional):** 8 directions, adding side views. Also on the phone.
+- **Higher:** idle and walk sheets (the 72 h premium request).
+- **The default mannequin** ships with everything, as the full example.
