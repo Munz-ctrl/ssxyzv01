@@ -21,6 +21,14 @@
   ],
   "rewrites": [
     {
+      "source": "/3d-web-demo",
+      "destination": "https://3d-web-demo-alpha.vercel.app/3d-web-demo/"
+    },
+    {
+      "source": "/3d-web-demo/:path*",
+      "destination": "https://3d-web-demo-alpha.vercel.app/3d-web-demo/:path*"
+    },
+    {
       "source": "/portfolio",
       "destination": "/portfolio/index.html"
     },
