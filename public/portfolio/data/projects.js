@@ -244,7 +244,7 @@ export const caseStudies = [
     title: "TANA.EXE: A Playable Album Rollout",
     client: "Tana",
     year: 2026,
-    role: "Creator: art, game design and development",
+    role: "Creator: lead on ideas, art, game design and development",
     brief:
       "Turn a music artist's album rollout into a browser game world fans can live in, released in chapters across the campaign.",
     challenge:
@@ -252,7 +252,7 @@ export const caseStudies = [
     concept:
       "Three chapters that follow the rollout. CH.1 Move In: fans unpack Tana's apartment and find the gold record. CH.2 Release Party: a live multiplayer listening party with a bouncer, room cap and chat. CH.3 Zombie Street: a wave-based zombie shooter on an NYC intersection.",
     execution:
-      "Pixel art, sprites and collision maps, from reference photo to 4-way sprite sheets, built as a single HTML5 Canvas game with Supabase Realtime for multiplayer and deployed on Vercel. Includes character skins, mobile dual-joystick controls, 16-bit pixelate scene transitions, 4 weapons, tiered zombie waves and a leaderboard that rejects cheated scores.",
+      "Came up with most of the ideas and built all of it: pixel art, sprites and collision maps, from reference photo to 4-way sprite sheets, built as a single HTML5 Canvas game with Supabase Realtime for multiplayer and deployed on Vercel. Includes character skins, mobile dual-joystick controls, 16-bit pixelate scene transitions, 4 weapons, tiered zombie waves and a leaderboard that rejects cheated scores.",
     result:
       "Each chapter shipped live during the campaign. The game passed 15,000 plays, 30% of players installed it as an app on their home screen, and 1,500 fans found the hidden exclusive content. The release party ran at a full 50 player room.",
     reach: [
@@ -390,13 +390,13 @@ export const caseStudies = [
     title: "Dame Dash: Virtual Museum",
     client: "Dame Dash",
     year: 2022,
-    role: "3D Environment Design",
+    role: "Museum Design and 3D",
     brief:
-      "Design a museum that exists only in 3D, where visitors can look around the architecture and the art from a browser or a headset.",
+      "Dame Dash asked for a virtual museum: a space that exists only in 3D, where visitors can look around the architecture and the art from a browser or a headset.",
     challenge: null,
     concept: null,
     execution:
-      "Designed and rendered the building, the courtyard and an immersive ocean gallery, then published it as an interactive 360 tour.",
+      "The design is my own, from the architecture to the rooms. Designed and rendered the building, the courtyard and an immersive ocean gallery, then published it as an interactive 360 tour.",
     result: null,
     reach: [],
     credits: null,
