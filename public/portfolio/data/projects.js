@@ -189,8 +189,7 @@ export const about = {
     "After Effects · Unity · Unreal · Supabase · Vercel",
     "Creative Direction & Project Management",
   ],
-  // TODO: swap for a final headshot/bio photo when available.
-  photo: MEDIA + "abtmunz2.png",
+  photo: MEDIA + "clio-holding.jpg",
 };
 
 // Case studies, flagship first. `category` is an array of category ids from

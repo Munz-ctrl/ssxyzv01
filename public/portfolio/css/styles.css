@@ -794,16 +794,32 @@ ul {
 }
 
 .about__photo {
+  position: relative;
   width: 100%;
-  max-width: 320px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-strong);
+  max-width: 400px;
+  margin: 0;
   justify-self: start;
+}
+
+.about__photo-main {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border-strong);
+}
+
+/* The ABOUT icon, small, on the gold box in the corner of the photo. */
+.about__photo-icon {
+  position: absolute;
+  left: -7%;
+  bottom: 11%;
+  width: 34%;
+  height: auto;
 }
 
 @media (min-width: 780px) {
   .about__inner {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr minmax(0, 400px);
   }
 }
 
@@ -1098,7 +1114,6 @@ button, input, select, textarea { font-family: inherit; }
   height: 116px;
   margin-right: 12px;
   padding: 12px;
-  background: #fff;
   color: #111;
   display: flex;
   flex-direction: column;
@@ -1106,7 +1121,6 @@ button, input, select, textarea { font-family: inherit; }
   justify-content: center;
   overflow: hidden;
 }
-.client-tile--text { background: transparent; }
 .client-tile--logo img { width: 130px; height: 62px; object-fit: contain; }
 .client-tile__name { margin-top: 8px; font-size: 0.72rem; line-height: 1.2; }
 .client-tile__stack {
