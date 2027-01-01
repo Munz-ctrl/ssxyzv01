@@ -12,13 +12,83 @@ const POSTER = MEDIA + "posters/";
 // Media helpers. The first item in a case study's `media` list is what
 // plays on the big screen when the page loads; every item shows in the
 // thumbnail row underneath and can be clicked to swap onto the big screen.
-const video = (file, alt, poster) => ({
+// `sound: true` adds a sound button, for films with an audio track.
+const video = (file, alt, { poster, sound } = {}) => ({
   type: "video",
   src: MEDIA + file,
   poster: POSTER + (poster || file.replace(/\.[^.]+$/, "") + ".jpg"),
   alt,
+  sound,
 });
 const image = (file, alt) => ({ type: "image", src: MEDIA + file, alt });
+
+// Phunky Fungi collection: file name in media/phunky/ (and media/phunky/thumbs/)
+// and the mushroom's name, in the order of media/phunky-fungi.mp4.
+const phunky = [
+  ["dark-wizard", "Dark Wizard"],
+  ["lava-golem", "Lava Golem"],
+  ["hive-mind", "Hive Mind"],
+  ["prismatic-shroom", "Prismatic Shroom"],
+  ["televised-shroom", "Televised Shroom"],
+  ["drippy-phunky-sunsex", "Drippy Phunky SunSex"],
+  ["stormy", "Stormy"],
+  ["jelly", "Jelly"],
+  ["fly-phoenix", "Fly Phoenix"],
+  ["elf-home", "Elf Home"],
+  ["rock-golem", "Rock Golem"],
+  ["orange-pop", "Orange Pop"],
+  ["sunsex-zoid", "SunSex Zoid"],
+  ["biohazard", "Biohazard"],
+  ["prehistoric-lover", "Prehistoric Lover"],
+  ["aqua", "Aqua"],
+  ["alpha-bot", "Alpha Bot"],
+  ["beta-bot", "Beta Bot"],
+  ["big-smoke", "Big Smoke"],
+  ["bit-miner", "Bit Miner"],
+  ["box-mush", "Box Mush"],
+  ["cloud9", "Cloud9"],
+  ["daddy-longlegz", "Daddy Longlegz"],
+  ["detestable-sunsex", "Detestable SunSex"],
+  ["diamond-hands", "Diamond Hands"],
+  ["extra-shroomestrial", "Extra Shroomestrial"],
+  ["f3rgy-drip", "F3rgy Drip"],
+  ["flowercheyeld", "Flowercheyeld"],
+  ["galactic-shroom", "Galactic Shroom"],
+  ["ghastly", "Ghastly"],
+  ["golden-idol", "Golden Idol"],
+  ["hieroglyphic-shroom", "Hieroglyphic Shroom"],
+  ["jester", "Jester"],
+  ["jug-head", "Jug Head"],
+  ["juice", "Juice"],
+  ["mad-mycologist", "Mad Mycologist"],
+  ["olympia", "Olympia"],
+  ["pepper", "Pepper"],
+  ["phunky-sunsex", "Phunky SunSex"],
+  ["pixel-fungi", "Pixel Fungi"],
+  ["pixel-sunsex", "Pixel SunSex"],
+  ["player1", "Player1"],
+  ["player2", "Player2"],
+  ["poke", "Poke"],
+  ["pop", "Pop"],
+  ["prehistoric-shroom", "Prehistoric Shroom"],
+  ["puffer-girl", "Puffer Girl"],
+  ["rara", "RaRa"],
+  ["salt", "Salt"],
+  ["science-experiment", "Science Experiment"],
+  ["scribble", "Scribble"],
+  ["slime-golem", "Slime Golem"],
+  ["steezy-drip", "Steezy Drip"],
+  ["sunsex-crystal", "SunSex Crystal"],
+  ["syrup", "Syrup"],
+  ["transmorphic-shroom", "Transmorphic Shroom"],
+  ["vr-gamer", "VR Gamer"],
+  ["waxxy", "Waxxy"],
+  ["wood-grain", "Wood Grain"],
+  ["zaza-jr", "ZaZa Jr"],
+].map(([file, name]) => ({
+  ...image(`phunky/${file}.jpg`, `${name} mushroom`),
+  thumb: `${MEDIA}phunky/thumbs/${file}.jpg`,
+}));
 
 export const siteMeta = {
   name: "Munzir Mukhtar",
@@ -76,22 +146,21 @@ export const clients = [
 ];
 
 // Highlights that replace the hero photo 5 seconds after the opener ends.
-// One entry per shot in media/hero-reel.mp4, in order, `seconds` each.
+// One entry per shot in media/highlights.mp4, in order, `seconds` each.
 // `skill` is the button label, `filter` the project tab it opens.
 export const heroReel = {
-  src: MEDIA + "hero-reel.mp4",
-  poster: POSTER + "hero-reel.jpg",
-  seconds: 2,
+  src: MEDIA + "highlights.mp4",
+  poster: POSTER + "highlights.jpg",
+  seconds: 3,
   shots: [
-    { id: "uzi-vert-ufo", label: "Lil Uzi Vert UFO", skill: "mixed reality", filter: "ar-xr" },
-    { id: "daily-paper-new-era", label: "Daily Paper x New Era", skill: "3D worlds", filter: "3d" },
-    { id: "tyler-the-creator-cgi", label: "Tyler, the Creator", skill: "CGI and VFX", filter: "vfx" },
-    { id: "teezo-touchdown", label: "Teezo Touchdown", skill: "stylized 3D", filter: "3d" },
-    { id: "magic-johnson-animation", label: "Magic Johnson", skill: "3D animation", filter: "3d" },
-    { id: "sunsex-mushrooms", label: "SunSex Mushrooms", skill: "character design", filter: "3d" },
-    { id: "tana-exe", label: "TANA.EXE", skill: "browser games", filter: "web-game" },
-    { id: "dame-dash-museum", label: "Dame Dash Museum", skill: "virtual spaces", filter: "ar-xr" },
     { id: "air-jordan-3d-sneaker", label: "Air Jordan", skill: "product renders", filter: "brand" },
+    { id: "dame-dash-museum", label: "Dame Dash Museum", skill: "virtual spaces", filter: "ar-xr" },
+    { id: "magic-johnson-animation", label: "Magic Johnson", skill: "3D animation", filter: "3d" },
+    { id: "teezo-touchdown", label: "Teezo Touchdown", skill: "CGI and VFX", filter: "vfx" },
+    { id: "daily-paper-new-era", label: "Daily Paper x New Era", skill: "3D worlds", filter: "3d" },
+    { id: "sunsex-mushrooms", label: "SunSex Mushrooms", skill: "character design", filter: "3d" },
+    { id: "phunky-fungi", label: "Phunky Fungi 1/1s", skill: "NFT collections", filter: "3d" },
+    { id: "yeezy-ad-creation", label: "YEEZY Pods", skill: "product ads", filter: "brand" },
   ],
 };
 
@@ -219,7 +288,7 @@ export const caseStudies = [
     credits: "Solo build by Munzir Mukhtar",
     press: [],
     media: [
-      video("dressup.mp4", "DressUp walkthrough: input to output, consistency, edits, avatar mode and quality review", "dressup-poster.jpg"),
+      video("dressup.mp4", "DressUp walkthrough: input to output, consistency, edits, avatar mode and quality review", { poster: "dressup-poster.jpg" }),
       image("dressup-input-output.jpg", "Garment shots in, styled look out"),
       image("dressup-consistency.jpg", "Nine generations on one locked scene template"),
       image("dressup-quality-review.jpg", "Quality review: rejected versus approved output"),
@@ -271,7 +340,7 @@ export const caseStudies = [
     credits: null,
     press: [],
     media: [
-      video("dp-new-era.mp4", "Daily Paper x New Era City Caps film"),
+      video("dp-full-film.mp4", "Daily Paper x New Era City Caps, full film", { sound: true }),
       image("dp-nyc-store.jpg", "Isometric build of the Daily Paper New York store"),
       image("dp-cap.jpg", "City Cap 3D render"),
     ],
@@ -290,14 +359,17 @@ export const caseStudies = [
     challenge: null,
     concept: null,
     execution:
-      "Built a tour bus covered in sticky notes with the tour name molded into the tires, composited a giant CGI note onto the bridge in DUMBO, and modeled a full isometric corner store.",
+      "Built a tour bus covered in sticky notes with the tour name molded into the tires, drove it through a night freeway and central London in CGI, composited a giant note onto the bridge in DUMBO, and modeled an isometric corner store and gas station.",
     result: null,
     reach: [],
     credits: null,
     press: [],
     media: [
-      video("teezo-bus.mp4", "CGI tour bus covered in sticky notes"),
+      video("teezo-film.mp4", "Sticky note tour bus, from 3D preview to the final night and London shots"),
+      video("teezo-night.mp4", "Sticky note tour bus, night follow shot"),
+      video("teezo-london.mp4", "Sticky note tour bus in London"),
       video("teezo-store.mp4", "Isometric Teezo corner store"),
+      image("teezo-gas-station.jpg", "Isometric Teezo gas station"),
       image("teezo-sticky-dumbo.jpg", "Giant CGI sticky note on the bridge in DUMBO"),
     ],
     link: null,
@@ -350,9 +422,33 @@ export const caseStudies = [
     media: [
       video("mushrooms.mp4", "SunSex Mushrooms, the series in motion"),
       image("mushroom-pink-slip.jpg", "Pink Slip mushroom"),
-      image("mushroom-phunky.jpg", "Grinning character mushroom"),
       image("mushroom-skull.jpg", "Skull mushroom"),
-      image("mushroom-salt.jpg", "Salt shaker mushroom"),
+    ],
+    link: null,
+  },
+  {
+    id: "phunky-fungi",
+    flagship: false,
+    gallery: true,
+    category: ["3d"],
+    title: "Phunky Fungi x SunSex: 60 1/1 NFT Mushrooms",
+    client: "Phunky Fungi",
+    year: 2022,
+    role: "Character Design and 3D",
+    brief:
+      "An official collaboration between Phunky Fungi and SunSex Mushrooms: 60 one-of-one 3D mushrooms, no two alike.",
+    challenge: null,
+    concept:
+      "One stage, sixty personalities. Every mushroom stands on the same patch of grass in the same light, so the material and the character do all the talking.",
+    execution:
+      "Full creative control from design to final render: lava, glass, smoke, knit, slime, stone, pixels and a walking TV. Tap any mushroom to see it up close.",
+    result: null,
+    reach: [{ value: "60", label: "One-of-one characters" }],
+    credits: null,
+    press: [],
+    media: [
+      video("phunky-fungi.mp4", "All 60 Phunky Fungi x SunSex mushrooms"),
+      ...phunky,
     ],
     link: null,
   },
@@ -445,6 +541,7 @@ export const caseStudies = [
     media: [
       video("ajmet_web.mp4", "Air Jordan 3D sneaker render"),
       video("blkct.mp4", "Air Jordan render, alternate colorway"),
+      video("black-cats.mp4", "Air Jordan 3 Black Cat film", { sound: true }),
     ],
     link: null,
   },

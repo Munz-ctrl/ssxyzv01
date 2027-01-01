@@ -50,9 +50,35 @@
   const playIfVisible = (viewer) => {
     const el = viewer.querySelector(".viewer__el");
     if (el && el.tagName === "VIDEO" && visible.get(viewer)) {
-      el.muted = true;
       el.play().catch(() => {});
     }
+  };
+
+  // Sound switch: starts the video over with audio, and mutes any other one.
+  const addSound = (stage) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "viewer__sound";
+    btn.textContent = "sound on";
+    stage.append(btn);
+    wireSound(stage);
+  };
+  const wireSound = (stage) => {
+    const btn = stage.querySelector(".viewer__sound");
+    const el = stage.querySelector("video");
+    if (!btn || !el) return;
+    btn.addEventListener("click", () => {
+      const on = el.muted;
+      if (on) {
+        document.querySelectorAll(".viewer__el").forEach((v) => { v.muted = true; });
+        el.currentTime = 0;
+      }
+      el.muted = !on;
+      el.play().catch(() => {});
+    });
+    el.addEventListener("volumechange", () => {
+      btn.textContent = el.muted ? "sound on" : "sound off";
+    });
   };
 
   const buildEl = (thumb) => {
@@ -80,6 +106,7 @@
   viewers.forEach((viewer) => {
     const stage = viewer.querySelector(".viewer__stage");
     const thumbs = viewer.querySelectorAll(".viewer__thumb");
+    wireSound(stage);
 
     thumbs.forEach((thumb) => {
       thumb.addEventListener("click", () => {
@@ -89,6 +116,7 @@
         if (current && current.tagName === "VIDEO") current.pause();
 
         stage.replaceChildren(buildEl(thumb));
+        if (thumb.hasAttribute("data-sound")) addSound(stage);
 
         thumbs.forEach((t) => {
           const active = t === thumb;
@@ -169,6 +197,7 @@
     disarm();
     visual.classList.add("hero__visual--settled");
     clearTimeout(reelTimer);
+    if (!reduced) loadReel(); // buffer during the wait so it starts instantly
     reelTimer = setTimeout(showReel, REEL_DELAY);
   };
   const startOpener = () => {
@@ -213,12 +242,24 @@
   };
   const syncReel = () => {
     const on = visual.classList.contains("hero__visual--reel");
-    if (on && inView && !held) clip.play().catch(() => { held = true; syncReel(); });
-    else clip.pause();
+    if (on && inView && !held) {
+      // Only a real autoplay refusal needs help: then the first touch, scroll
+      // or key press starts it. An interrupted play() just gets tried again.
+      clip.play().catch((e) => {
+        if (e.name === "NotAllowedError") {
+          gestures.forEach((g) => window.addEventListener(g, syncReel, { once: true, passive: true }));
+        }
+      });
+    } else clip.pause();
     toggle.textContent = held ? "play" : "pause";
   };
+  const loadReel = () => {
+    if (clip.src) return;
+    clip.src = clip.dataset.src;
+    clip.preload = "auto";
+  };
   function showReel() {
-    if (!clip.src) clip.src = clip.dataset.src;
+    loadReel();
     visual.classList.add("hero__visual--reel");
     reel.inert = false;
     syncReel();
@@ -229,12 +270,6 @@
   toggle.addEventListener("click", () => { held = !held; syncReel(); });
   replay.addEventListener("click", startOpener);
   segs.forEach((seg, i) => seg.addEventListener("click", () => { clip.currentTime = i * seconds + 0.05; }));
-
-  // Hold the shot while the mouse is on the links, so they don't change
-  // under the cursor.
-  const bottom = reel.querySelector(".reel__bottom");
-  bottom.addEventListener("mouseenter", () => clip.pause());
-  bottom.addEventListener("mouseleave", syncReel);
 
   if ("IntersectionObserver" in window) {
     new IntersectionObserver(([entry]) => {
@@ -277,8 +312,85 @@
   if (document.fonts) document.fonts.load('32px "Anton"').then(fit, fit);
   else fit();
 
+  // The loop drifts on its own. Press and hold stops it, dragging moves it, and
+  // letting go throws it: the faster the push, the further it runs before it
+  // settles back to the drift.
+  const track = carousel.querySelector(".client-carousel__track");
+  const set = track.firstElementChild;
+  const DRIFT = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : -52; // px per second
+  const BOOST = 1.35;
+  const MAX = 7000;
+  const SETTLE = 1.1; // seconds for a throw to lose about two thirds of its speed
+
+  let width = set.offsetWidth;
+  let x = 0;
+  let v = DRIFT;
+  let held = false;
+  let paused = false;
+  let last = 0;
+  let trail = []; // recent pointer positions, to measure the push
+
+  const wrap = (n) => (width ? ((n % width) - width) % width : 0);
+  const draw = () => { track.style.transform = `translate3d(${x}px, 0, 0)`; };
+  new ResizeObserver(() => { width = set.offsetWidth; }).observe(set);
+
+  const frame = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000 || 0);
+    last = now;
+    if (!held) {
+      const rest = paused ? 0 : DRIFT;
+      v = rest + (v - rest) * Math.exp(-dt / SETTLE);
+      x = wrap(x + v * dt);
+      draw();
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+
+  let pointer = null;
+  let lastX = 0;
+  carousel.addEventListener("pointerdown", (e) => {
+    if (pointer !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
+    pointer = e.pointerId;
+    carousel.setPointerCapture(pointer);
+    held = true;
+    v = 0;
+    lastX = e.clientX;
+    trail = [{ t: e.timeStamp, x: e.clientX }];
+    carousel.classList.add("client-carousel--held");
+  });
+  carousel.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== pointer) return;
+    x = wrap(x + e.clientX - lastX);
+    lastX = e.clientX;
+    trail.push({ t: e.timeStamp, x: e.clientX });
+    trail = trail.filter((p) => e.timeStamp - p.t < 100);
+    draw();
+  });
+  const release = (e) => {
+    if (e.pointerId !== pointer) return;
+    pointer = null;
+    held = false;
+    carousel.classList.remove("client-carousel--held");
+    const first = trail.find((p) => e.timeStamp - p.t < 100);
+    const span = first ? (e.timeStamp - first.t) / 1000 : 0;
+    const push = span > 0.01 ? ((lastX - first.x) / span) * BOOST : 0;
+    v = Math.max(-MAX, Math.min(MAX, push));
+  };
+  carousel.addEventListener("pointerup", release);
+  carousel.addEventListener("pointercancel", release);
+
+  // Trackpads and tilt wheels: sideways scrolling moves it too.
+  carousel.addEventListener("wheel", (e) => {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    x = wrap(x - e.deltaX);
+    draw();
+  }, { passive: false });
+
   toggle.addEventListener("click", () => {
-    const paused = carousel.classList.toggle("client-carousel--paused");
+    paused = !paused;
+    if (paused) v = 0;
     toggle.textContent = paused ? "play" : "pause";
     toggle.setAttribute("aria-pressed", String(paused));
   });

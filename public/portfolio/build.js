@@ -115,6 +115,8 @@ function renderFilters() {
           ${tabs}`;
 }
 
+const SOUND_BTN = `<button type="button" class="viewer__sound">sound on</button>`;
+
 // Big screen element for one media item.
 function stageEl(item) {
   if (item.type === "video") {
@@ -134,12 +136,12 @@ function renderViewer(cs) {
 
   const strip =
     items.length > 1
-      ? `<div class="viewer__strip" role="tablist" aria-label="${escapeHtml(cs.title)} media">
+      ? `<div class="viewer__strip${cs.gallery ? " viewer__strip--grid" : ""}" role="tablist" aria-label="${escapeHtml(cs.title)} media">
               ${items
                 .map((item, i) => {
-                  const thumb = item.type === "video" ? item.poster : item.src;
+                  const thumb = item.type === "video" ? item.poster : item.thumb || item.src;
                   const icon = item.type === "video" ? `<span class="viewer__play" aria-hidden="true"></span>` : "";
-                  return `<button type="button" class="viewer__thumb${i === 0 ? " viewer__thumb--active" : ""}" role="tab" aria-selected="${i === 0}" data-type="${item.type}" data-src="${escapeHtml(item.src)}"${item.poster ? ` data-poster="${escapeHtml(item.poster)}"` : ""} data-alt="${escapeHtml(item.alt)}" aria-label="Show ${escapeHtml(item.alt)}">
+                  return `<button type="button" class="viewer__thumb${i === 0 ? " viewer__thumb--active" : ""}" role="tab" aria-selected="${i === 0}" data-type="${item.type}"${item.sound ? " data-sound" : ""} data-src="${escapeHtml(item.src)}"${item.poster ? ` data-poster="${escapeHtml(item.poster)}"` : ""} data-alt="${escapeHtml(item.alt)}" aria-label="Show ${escapeHtml(item.alt)}">
                 <img src="${escapeHtml(thumb)}" alt="" loading="lazy" />${icon}
               </button>`;
                 })
@@ -149,7 +151,7 @@ function renderViewer(cs) {
 
   return `<div class="viewer" data-viewer>
             <div class="viewer__stage">
-              ${stageEl(items[0])}
+              ${stageEl(items[0])}${items[0].sound ? SOUND_BTN : ""}
             </div>
             ${strip}
           </div>`;

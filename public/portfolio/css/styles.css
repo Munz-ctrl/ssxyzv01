@@ -1082,13 +1082,16 @@ button, input, select, textarea { font-family: inherit; }
   /* Bleed to the edges of the window. */
   margin-inline: calc(50% - 50vw);
 }
-.client-carousel__track { display: flex; width: max-content; animation: clients-loop 70s linear infinite; }
+.client-carousel__track { display: flex; width: max-content; will-change: transform; }
 .client-carousel__set { display: flex; }
-.client-carousel:hover .client-carousel__track,
-.client-carousel--paused .client-carousel__track { animation-play-state: paused; }
-@keyframes clients-loop {
-  to { transform: translateX(-50%); }
+.client-carousel {
+  cursor: grab;
+  touch-action: pan-y; /* sideways swipes drag the loop, up and down still scrolls the page */
+  user-select: none;
+  -webkit-user-select: none;
 }
+.client-carousel--held { cursor: grabbing; }
+.client-carousel img { pointer-events: none; }
 .client-tile {
   flex: 0 0 auto;
   width: 190px;
@@ -1103,6 +1106,7 @@ button, input, select, textarea { font-family: inherit; }
   justify-content: center;
   overflow: hidden;
 }
+.client-tile--text { background: transparent; }
 .client-tile--logo img { width: 130px; height: 62px; object-fit: contain; }
 .client-tile__name { margin-top: 8px; font-size: 0.72rem; line-height: 1.2; }
 .client-tile__stack {
@@ -1118,9 +1122,7 @@ button, input, select, textarea { font-family: inherit; }
 body { overflow-x: clip; }
 
 @media (prefers-reduced-motion: reduce) {
-  .client-carousel { overflow-x: auto; }
-  .client-carousel__track { animation: none; }
-  .client-carousel__set[aria-hidden], #clients-toggle { display: none; }
+  #clients-toggle { display: none; }
   .reel__swap { animation: none; }
 }
 @media (max-width: 600px) {
@@ -1128,3 +1130,32 @@ body { overflow-x: clip; }
   .reel__btn { padding: 7px 7px; font-size: 0.7rem; }
 }
 .client-tile--logo img[src*="hulu"], .client-tile--logo img[src*="atlantic"] { width: 104px; }
+
+/* Sound switch on videos that have audio. */
+.viewer__sound {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  border: 0;
+  padding: 8px 12px;
+  background: #fff;
+  color: #111;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.viewer__sound:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+/* Big collections show their thumbnails as a grid that scrolls on its own. */
+.viewer__strip--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 58px);
+  grid-auto-rows: 58px;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  max-height: 212px;
+  overflow: hidden auto;
+}
+.viewer__strip--grid .viewer__thumb { width: 58px; height: 58px; opacity: 0.85; }
+.viewer__strip--grid .viewer__thumb--active { opacity: 1; border-color: #fff; }
