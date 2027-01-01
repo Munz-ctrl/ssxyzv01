@@ -200,15 +200,12 @@ function renderCaseStudy(cs) {
     : "";
 
   const emblem = cs.emblem
-    ? `<div class="case-study__emblem">
-            <img src="${escapeHtml(cs.emblem)}" alt="${escapeHtml(cs.client)} emblem" loading="lazy" />
-          </div>`
+    ? `<img class="magnet" src="${escapeHtml(cs.emblem.src)}" alt="" width="${cs.emblem.width}" height="${cs.emblem.height}" style="--w: ${cs.emblem.size}" loading="lazy" />`
     : "";
 
   const articleClasses = [
     "case-study",
     cs.flagship ? "case-study--flagship" : "",
-    cs.emblem ? "case-study--has-emblem" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -216,6 +213,7 @@ function renderCaseStudy(cs) {
   return `<article class="${articleClasses}" data-category="${categoryAttr}" id="${cs.id}">
           <div class="case-study__media">
             ${renderViewer(cs)}
+            ${emblem}
           </div>
           <div class="case-study__body">
             <p class="case-study__eyebrow">${eyebrow}${cs.flagship ? " &middot; Flagship" : ""}</p>
@@ -234,7 +232,6 @@ function renderCaseStudy(cs) {
             ${press}
             ${externalLink}
           </div>
-          ${emblem}
         </article>`;
 }
 

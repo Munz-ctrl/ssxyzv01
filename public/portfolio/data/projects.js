@@ -234,7 +234,8 @@ export const caseStudies = [
       video("revF_web.mp4", "Lil Uzi Vert UFO activation, crowd reaction"),
       video("UFOclip4.mp4", "UFO VFX shot"),
     ],
-    emblem: MEDIA + "luvt.png",
+    // Fridge magnet pinned on the corner of the visual. `size` is its width on desktop.
+    emblem: { src: MEDIA + "magnet-uzi.webp", width: 353, height: 462, size: 124 },
     link: null,
   },
   {
@@ -326,7 +327,7 @@ export const caseStudies = [
       video("tylr_web.mp4", "Tyler, the Creator Empire State CGI short"),
       image("complxt.png", "The short as posted by the Empire State Building account"),
     ],
-    emblem: MEDIA + "tylrt.png",
+    emblem: { src: MEDIA + "magnet-tyler.webp", width: 314, height: 458, size: 108 },
     link: "https://x.com/EmpireStateBldg/status/1947446591821942998",
   },
   {
@@ -509,7 +510,7 @@ export const caseStudies = [
       video("vul_web.mp4", "YEEZY campaign CGI"),
       image("yep.png", "Behind the scenes, and the YEEZY Pods ad live on Instagram"),
     ],
-    emblem: MEDIA + "yzyt.png",
+    emblem: { src: MEDIA + "magnet-yeezy.webp", width: 397, height: 206, size: 150 },
     link: null,
   },
   {

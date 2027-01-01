@@ -461,7 +461,6 @@ ul {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-card);
-  overflow: hidden;
   display: grid;
   transition: opacity var(--transition), border-color var(--transition);
 }
@@ -475,6 +474,7 @@ ul {
 }
 
 .case-study__media {
+  position: relative;
   background: #000;
   min-width: 0;
   display: flex;
@@ -697,19 +697,6 @@ ul {
   margin-top: 4px;
 }
 
-.case-study__emblem {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 20px 20px 4px;
-}
-
-.case-study__emblem img {
-  width: 64px;
-  height: 64px;
-  object-fit: contain;
-}
-
 @media (min-width: 780px) {
   .case-study {
     grid-template-columns: 1.1fr 1fr;
@@ -732,24 +719,6 @@ ul {
 
   .case-study--flagship {
     grid-template-columns: 1.4fr 1fr;
-  }
-
-  .case-study--has-emblem {
-    grid-template-columns: 1.1fr 1fr auto;
-  }
-
-  .case-study--has-emblem.case-study--flagship {
-    grid-template-columns: 1.4fr 1fr auto;
-  }
-
-  .case-study__emblem {
-    align-items: center;
-    padding: 32px 32px 32px 0;
-  }
-
-  .case-study__emblem img {
-    width: 80px;
-    height: 80px;
   }
 }
 
@@ -1293,3 +1262,23 @@ body { overflow-x: clip; }
   .hero__title,
   .hero__subtitle { text-align: center; }
 }
+
+/* Fridge magnet on the corner of a project visual, half off the edge. */
+.magnet {
+  position: absolute;
+  top: -22px;
+  left: -14px;
+  z-index: 3;
+  width: calc(var(--w) * 0.78px);
+  height: auto;
+  transform: rotate(-9deg);
+  transform-origin: 50% 40%;
+  filter: drop-shadow(2px 4px 3px rgba(0, 0, 0, 0.3)) drop-shadow(6px 16px 10px rgba(0, 0, 0, 0.22));
+  pointer-events: none;
+  transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.case-study:hover .magnet { transform: rotate(-3deg) scale(1.05); }
+@media (min-width: 780px) {
+  .magnet { top: -30px; left: -30px; width: calc(var(--w) * 1px); }
+}
+@media (prefers-reduced-motion: reduce) { .magnet { transition: none; } }
