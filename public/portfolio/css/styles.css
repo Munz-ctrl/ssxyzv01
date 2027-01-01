@@ -1286,3 +1286,10 @@ body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) {
   .site-header, .brand { transition: none; }
 }
+
+/* Phones held upright: award line, name and role are centered. */
+@media (max-width: 859px) and (orientation: portrait) {
+  .hero__eyebrow,
+  .hero__title,
+  .hero__subtitle { text-align: center; }
+}
