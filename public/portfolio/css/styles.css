@@ -338,7 +338,7 @@ ul {
 .credibility__inner {
   display: flex;
   flex-direction: column;
-  gap: 36px;
+  gap: 48px;
 }
 
 .credibility__label {
@@ -373,13 +373,19 @@ ul {
 .award__cutout {
   width: auto;
   height: 168px;
-  filter: drop-shadow(0 14px 12px rgba(0, 0, 0, 0.28));
-  animation: award-float 5s ease-in-out infinite alternate;
+  /* Light and far from the object, so it reads as floating. */
+  filter: drop-shadow(0 30px 12px rgba(0, 0, 0, 0.14));
+  animation: award-float 2.4s ease-in-out infinite alternate;
 }
-.award__cutout--2 { height: 150px; animation-duration: 6s; animation-delay: -2.5s; }
+/* Same speed, set off by most of a swing, so the two never move together. */
+.award__cutout--2 { height: 150px; animation-name: award-float-2; animation-delay: -1.7s; }
 @keyframes award-float {
-  from { transform: translateY(5px) rotate(-2deg); }
-  to { transform: translateY(-5px) rotate(2deg); }
+  from { transform: translateY(8px) rotate(-2.5deg); }
+  to { transform: translateY(-8px) rotate(2.5deg); }
+}
+@keyframes award-float-2 {
+  from { transform: translateY(8px) rotate(2deg); }
+  to { transform: translateY(-8px) rotate(-2deg); }
 }
 .award__text p { margin: 0; }
 .award__name { font-weight: 700; font-size: 1.05rem; }
@@ -1105,7 +1111,7 @@ button, input, select, textarea { font-family: inherit; }
   font-display: swap;
 }
 .credibility__clients { min-width: 0; text-align: center; }
-#clients-toggle { margin-top: 12px; }
+#clients-toggle { margin-top: 0; }
 .work .section-head { text-align: center; }
 .work .section-head__sub { margin-inline: auto; text-wrap: balance; }
 .award__text p { text-wrap: balance; }
@@ -1118,7 +1124,7 @@ button, input, select, textarea { font-family: inherit; }
   /* Bleed to the edges of the window. */
   margin-inline: calc(50% - 50vw);
 }
-.client-carousel__track { display: flex; width: max-content; will-change: transform; }
+.client-carousel__track { padding-bottom: 18px; display: flex; width: max-content; will-change: transform; }
 .client-carousel__set { display: flex; }
 .client-carousel {
   cursor: grab;
@@ -1139,9 +1145,9 @@ button, input, select, textarea { font-family: inherit; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
 }
 .client-tile--logo img { width: 130px; height: 62px; object-fit: contain; }
+.client-tile--logo img, .client-tile__stack { filter: drop-shadow(0 13px 5px rgba(0, 0, 0, 0.14)); }
 .client-tile__name { margin-top: 8px; font-size: 0.72rem; line-height: 1.2; }
 .client-tile__stack {
   display: flex;
