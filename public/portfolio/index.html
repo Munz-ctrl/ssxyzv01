@@ -77,7 +77,7 @@
           <video
             class="hero__visual-video"
             id="hero-opener"
-            src="/portfolio/media/hero-opener.mp4"
+            src="/portfolio/media/hero-opener.mp4?v=2"
             poster="/portfolio/media/posters/hero-opener-poster.jpg"
             autoplay
             muted
@@ -93,6 +93,35 @@
             fetchpriority="high"
           />
           <figcaption class="hero__visual-caption">Clio Award 2026 &middot; Webby Honoree 2026</figcaption>
+          <!-- HERO_REEL:START -->
+        <div class="reel" id="hero-reel" data-seconds="2" inert>
+            <video class="reel__video" data-src="/portfolio/media/hero-reel.mp4" poster="/portfolio/media/posters/hero-reel.jpg" muted loop playsinline preload="none" aria-label="Project highlights reel"></video>
+            <div class="reel__top">
+              <button type="button" class="reel__ctl" id="reel-replay">replay intro</button>
+              <button type="button" class="reel__ctl" id="reel-toggle">pause</button>
+            </div>
+            <div class="reel__bottom">
+              <a class="reel__skill" href="#work" data-filter-link="ar-xr">I do <strong>mixed reality</strong></a>
+              <a class="reel__title" href="#uzi-vert-ufo"><span>Lil Uzi Vert UFO</span> &rarr;</a>
+              <div class="reel__segs">
+              <button type="button" class="reel__seg" data-id="uzi-vert-ufo" data-label="Lil Uzi Vert UFO" data-skill="mixed reality" data-filter="ar-xr" aria-label="Show Lil Uzi Vert UFO"><span></span></button>
+              <button type="button" class="reel__seg" data-id="daily-paper-new-era" data-label="Daily Paper x New Era" data-skill="3D worlds" data-filter="3d" aria-label="Show Daily Paper x New Era"><span></span></button>
+              <button type="button" class="reel__seg" data-id="tyler-the-creator-cgi" data-label="Tyler, the Creator" data-skill="CGI and VFX" data-filter="vfx" aria-label="Show Tyler, the Creator"><span></span></button>
+              <button type="button" class="reel__seg" data-id="teezo-touchdown" data-label="Teezo Touchdown" data-skill="stylized 3D" data-filter="3d" aria-label="Show Teezo Touchdown"><span></span></button>
+              <button type="button" class="reel__seg" data-id="magic-johnson-animation" data-label="Magic Johnson" data-skill="3D animation" data-filter="3d" aria-label="Show Magic Johnson"><span></span></button>
+              <button type="button" class="reel__seg" data-id="sunsex-mushrooms" data-label="SunSex Mushrooms" data-skill="character design" data-filter="3d" aria-label="Show SunSex Mushrooms"><span></span></button>
+              <button type="button" class="reel__seg" data-id="tana-exe" data-label="TANA.EXE" data-skill="browser games" data-filter="web-game" aria-label="Show TANA.EXE"><span></span></button>
+              <button type="button" class="reel__seg" data-id="dame-dash-museum" data-label="Dame Dash Museum" data-skill="virtual spaces" data-filter="ar-xr" aria-label="Show Dame Dash Museum"><span></span></button>
+              <button type="button" class="reel__seg" data-id="air-jordan-3d-sneaker" data-label="Air Jordan" data-skill="product renders" data-filter="brand" aria-label="Show Air Jordan"><span></span></button>
+              </div>
+              <div class="reel__cta">
+                <a class="btn reel__btn reel__btn--main" href="#contact">contact Munzir</a>
+                <a class="btn reel__btn" href="#work" data-filter-link="all">previous work</a>
+                <a class="btn reel__btn" href="#about">all skills</a>
+              </div>
+            </div>
+          </div>
+        <!-- HERO_REEL:END -->
         </figure>
       </div>
     </section>
@@ -110,26 +139,55 @@
           </div>
         </div>
         <div class="credibility__clients">
-          <p class="credibility__clients-label">Selected clients</p>
-          <ul class="credibility__client-list">
-            <li class="credibility__client">Tyler, the Creator</li>
-            <li class="credibility__client">Lil Uzi Vert</li>
-            <li class="credibility__client">Ye</li>
-            <li class="credibility__client">Paramount</li>
-            <li class="credibility__client">Magic Johnson</li>
-            <li class="credibility__client">Jordan Brand</li>
-            <li class="credibility__client">Hulu</li>
-            <li class="credibility__client">Clarks</li>
-            <li class="credibility__client">GBNY</li>
-            <li class="credibility__client">Daily Paper</li>
-            <li class="credibility__client">Stranger Things</li>
-            <li class="credibility__client">OVO</li>
-            <li class="credibility__client">JD Sports</li>
-            <li class="credibility__client">Tom Brady</li>
-            <li class="credibility__client">Dame Dash</li>
-            <li class="credibility__client">RCA Records</li>
-            <li class="credibility__client">Atlantic Records</li>
-          </ul>
+          <div class="credibility__clients-head">
+            <p class="credibility__clients-label">Selected clients</p>
+            <button type="button" class="text-btn" id="clients-toggle" aria-pressed="false">pause</button>
+          </div>
+          <!-- Two identical sets: the loop slides exactly one set width. -->
+          <div class="client-carousel" id="client-carousel">
+            <div class="client-carousel__track">
+            <ul class="client-carousel__set">
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/jd-sports.svg" alt="" width="120" height="56" /><span class="client-tile__name">JD Sports</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Tyler, the Creator" role="text"><span aria-hidden="true">Tyler,</span><span aria-hidden="true">the Creator</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/hulu.svg" alt="" width="120" height="56" /><span class="client-tile__name">Hulu</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Lil Uzi Vert" role="text"><span aria-hidden="true">Lil Uzi</span><span aria-hidden="true">Vert</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/jordan.svg" alt="" width="120" height="56" /><span class="client-tile__name">Jordan Brand</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Ye" role="text"><span aria-hidden="true">Ye</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/paramount.svg" alt="" width="120" height="56" /><span class="client-tile__name">Paramount</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Daily Paper" role="text"><span aria-hidden="true">Daily</span><span aria-hidden="true">Paper</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/stranger-things.svg" alt="" width="120" height="56" /><span class="client-tile__name">Stranger Things</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Magic Johnson" role="text"><span aria-hidden="true">Magic</span><span aria-hidden="true">Johnson</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/rca.svg" alt="" width="120" height="56" /><span class="client-tile__name">RCA Records</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Teezo Touchdown" role="text"><span aria-hidden="true">Teezo</span><span aria-hidden="true">Touchdown</span></span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="OVO" role="text"><span aria-hidden="true">OVO</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/atlantic.svg" alt="" width="120" height="56" /><span class="client-tile__name">Atlantic Records</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Dame Dash" role="text"><span aria-hidden="true">Dame</span><span aria-hidden="true">Dash</span></span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Clarks" role="text"><span aria-hidden="true">Clarks</span></span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Tom Brady" role="text"><span aria-hidden="true">Tom</span><span aria-hidden="true">Brady</span></span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="GBNY" role="text"><span aria-hidden="true">GBNY</span></span></li>
+            </ul>
+            <ul class="client-carousel__set" aria-hidden="true">
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/jd-sports.svg" alt="" width="120" height="56" /><span class="client-tile__name">JD Sports</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Tyler, the Creator" role="text"><span aria-hidden="true">Tyler,</span><span aria-hidden="true">the Creator</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/hulu.svg" alt="" width="120" height="56" /><span class="client-tile__name">Hulu</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Lil Uzi Vert" role="text"><span aria-hidden="true">Lil Uzi</span><span aria-hidden="true">Vert</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/jordan.svg" alt="" width="120" height="56" /><span class="client-tile__name">Jordan Brand</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Ye" role="text"><span aria-hidden="true">Ye</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/paramount.svg" alt="" width="120" height="56" /><span class="client-tile__name">Paramount</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Daily Paper" role="text"><span aria-hidden="true">Daily</span><span aria-hidden="true">Paper</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/stranger-things.svg" alt="" width="120" height="56" /><span class="client-tile__name">Stranger Things</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Magic Johnson" role="text"><span aria-hidden="true">Magic</span><span aria-hidden="true">Johnson</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/rca.svg" alt="" width="120" height="56" /><span class="client-tile__name">RCA Records</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Teezo Touchdown" role="text"><span aria-hidden="true">Teezo</span><span aria-hidden="true">Touchdown</span></span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="OVO" role="text"><span aria-hidden="true">OVO</span></span></li>
+              <li class="client-tile client-tile--logo"><img src="/portfolio/media/logos/atlantic.svg" alt="" width="120" height="56" /><span class="client-tile__name">Atlantic Records</span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Dame Dash" role="text"><span aria-hidden="true">Dame</span><span aria-hidden="true">Dash</span></span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Clarks" role="text"><span aria-hidden="true">Clarks</span></span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="Tom Brady" role="text"><span aria-hidden="true">Tom</span><span aria-hidden="true">Brady</span></span></li>
+              <li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="GBNY" role="text"><span aria-hidden="true">GBNY</span></span></li>
+            </ul>
+            </div>
+          </div>
         </div>
         <!-- CREDIBILITY:END -->
       </div>
@@ -148,6 +206,7 @@
         <button type="button" class="filter-tab filter-tab--active" data-filter="all" role="tab" aria-selected="true">All</button>
           <button type="button" class="filter-tab" data-filter="experiential" role="tab" aria-selected="false">Experiential / Activations</button>
           <button type="button" class="filter-tab" data-filter="ar-xr" role="tab" aria-selected="false">AR &amp; XR</button>
+          <button type="button" class="filter-tab" data-filter="3d" role="tab" aria-selected="false">3D &amp; Stylized</button>
           <button type="button" class="filter-tab" data-filter="vfx" role="tab" aria-selected="false">CGI &amp; VFX</button>
           <button type="button" class="filter-tab" data-filter="web-game" role="tab" aria-selected="false">Games &amp; Interactive</button>
           <button type="button" class="filter-tab" data-filter="ai" role="tab" aria-selected="false">AI</button>
@@ -381,6 +440,204 @@
           </div>
         </article>
 
+          <article class="case-study" data-category="3d brand vfx" id="daily-paper-new-era">
+          <div class="case-study__media">
+            <div class="viewer" data-viewer>
+            <div class="viewer__stage">
+              <video class="viewer__el" src="/portfolio/media/dp-new-era.mp4" poster="/portfolio/media/posters/dp-new-era.jpg" muted loop playsinline preload="metadata" controls aria-label="Daily Paper x New Era City Caps film"></video>
+            </div>
+            <div class="viewer__strip" role="tablist" aria-label="Daily Paper x New Era: Isometric City Caps media">
+              <button type="button" class="viewer__thumb viewer__thumb--active" role="tab" aria-selected="true" data-type="video" data-src="/portfolio/media/dp-new-era.mp4" data-poster="/portfolio/media/posters/dp-new-era.jpg" data-alt="Daily Paper x New Era City Caps film" aria-label="Show Daily Paper x New Era City Caps film">
+                <img src="/portfolio/media/posters/dp-new-era.jpg" alt="" loading="lazy" /><span class="viewer__play" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="image" data-src="/portfolio/media/dp-nyc-store.jpg" data-alt="Isometric build of the Daily Paper New York store" aria-label="Show Isometric build of the Daily Paper New York store">
+                <img src="/portfolio/media/dp-nyc-store.jpg" alt="" loading="lazy" />
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="image" data-src="/portfolio/media/dp-cap.jpg" data-alt="City Cap 3D render" aria-label="Show City Cap 3D render">
+                <img src="/portfolio/media/dp-cap.jpg" alt="" loading="lazy" />
+              </button>
+            </div>
+          </div>
+          </div>
+          <div class="case-study__body">
+            <p class="case-study__eyebrow">3D &amp; Stylized &middot; Brand &amp; Product &middot; CGI &amp; VFX</p>
+            <h3 class="case-study__title">Daily Paper x New Era: Isometric City Caps</h3>
+            <p class="case-study__meta">Daily Paper &middot; 2024 &middot; Concept, 3D and Animation</p>
+            
+
+            <div class="case-study__row">
+              <p class="case-study__row-label">Brief</p>
+              <p class="case-study__row-value">Launch the Daily Paper x New Era City Caps for London, New York and Amsterdam with one looping CGI film.</p>
+            </div>
+            
+            <div class="case-study__row">
+              <p class="case-study__row-label">Concept</p>
+              <p class="case-study__row-value">Treat the drop like an open-world game. An airport tray becomes the menu, you pick a city, and the camera lands in an isometric build of the Daily Paper New York store.</p>
+            </div>
+            <div class="case-study__row">
+              <p class="case-study__row-label">What I did</p>
+              <p class="case-study__row-value">Came up with the concept and built it in 3D: the caps, the tray menu, the street and the storefront, then animated the full loop.</p>
+            </div>
+            <div class="case-study__row">
+              <p class="case-study__row-label">Result</p>
+              <p class="case-study__row-value">Released by Daily Paper for the November 2024 launch.</p>
+            </div>
+
+            
+            
+            
+            
+          </div>
+          
+        </article>
+
+          <article class="case-study" data-category="3d ar-xr vfx" id="teezo-touchdown">
+          <div class="case-study__media">
+            <div class="viewer" data-viewer>
+            <div class="viewer__stage">
+              <video class="viewer__el" src="/portfolio/media/teezo-bus.mp4" poster="/portfolio/media/posters/teezo-bus.jpg" muted loop playsinline preload="metadata" controls aria-label="CGI tour bus covered in sticky notes"></video>
+            </div>
+            <div class="viewer__strip" role="tablist" aria-label="Teezo Touchdown: Sticky Note World media">
+              <button type="button" class="viewer__thumb viewer__thumb--active" role="tab" aria-selected="true" data-type="video" data-src="/portfolio/media/teezo-bus.mp4" data-poster="/portfolio/media/posters/teezo-bus.jpg" data-alt="CGI tour bus covered in sticky notes" aria-label="Show CGI tour bus covered in sticky notes">
+                <img src="/portfolio/media/posters/teezo-bus.jpg" alt="" loading="lazy" /><span class="viewer__play" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="video" data-src="/portfolio/media/teezo-store.mp4" data-poster="/portfolio/media/posters/teezo-store.jpg" data-alt="Isometric Teezo corner store" aria-label="Show Isometric Teezo corner store">
+                <img src="/portfolio/media/posters/teezo-store.jpg" alt="" loading="lazy" /><span class="viewer__play" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="image" data-src="/portfolio/media/teezo-sticky-dumbo.jpg" data-alt="Giant CGI sticky note on the bridge in DUMBO" aria-label="Show Giant CGI sticky note on the bridge in DUMBO">
+                <img src="/portfolio/media/teezo-sticky-dumbo.jpg" alt="" loading="lazy" />
+              </button>
+            </div>
+          </div>
+          </div>
+          <div class="case-study__body">
+            <p class="case-study__eyebrow">3D &amp; Stylized &middot; AR &amp; XR &middot; CGI &amp; VFX</p>
+            <h3 class="case-study__title">Teezo Touchdown: Sticky Note World</h3>
+            <p class="case-study__meta">Teezo Touchdown / RCA Records &middot; 2023 &middot; 3D Artist, CGI and Mixed Reality</p>
+            
+
+            <div class="case-study__row">
+              <p class="case-study__row-label">Brief</p>
+              <p class="case-study__row-value">Take the sticky note, Teezo&#39;s handwritten calling card, and blow it up for his album release and the Spend the Night tour.</p>
+            </div>
+            
+            
+            <div class="case-study__row">
+              <p class="case-study__row-label">What I did</p>
+              <p class="case-study__row-value">Built a tour bus covered in sticky notes with the tour name molded into the tires, composited a giant CGI note onto the bridge in DUMBO, and modeled a full isometric corner store.</p>
+            </div>
+            
+
+            
+            
+            
+            
+          </div>
+          
+        </article>
+
+          <article class="case-study" data-category="3d ar-xr experiential" id="dame-dash-museum">
+          <div class="case-study__media">
+            <div class="viewer" data-viewer>
+            <div class="viewer__stage">
+              <img class="viewer__el" src="/portfolio/media/museum-exterior.jpg" alt="Museum exterior with sculptural roof" loading="lazy" />
+            </div>
+            <div class="viewer__strip" role="tablist" aria-label="Dame Dash: Virtual Museum media">
+              <button type="button" class="viewer__thumb viewer__thumb--active" role="tab" aria-selected="true" data-type="image" data-src="/portfolio/media/museum-exterior.jpg" data-alt="Museum exterior with sculptural roof" aria-label="Show Museum exterior with sculptural roof">
+                <img src="/portfolio/media/museum-exterior.jpg" alt="" loading="lazy" />
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="image" data-src="/portfolio/media/museum-ocean.jpg" data-alt="Immersive ocean gallery" aria-label="Show Immersive ocean gallery">
+                <img src="/portfolio/media/museum-ocean.jpg" alt="" loading="lazy" />
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="image" data-src="/portfolio/media/museum-courtyard.jpg" data-alt="Museum courtyard" aria-label="Show Museum courtyard">
+                <img src="/portfolio/media/museum-courtyard.jpg" alt="" loading="lazy" />
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="image" data-src="/portfolio/media/museum-plan.jpg" data-alt="Museum with the roof removed" aria-label="Show Museum with the roof removed">
+                <img src="/portfolio/media/museum-plan.jpg" alt="" loading="lazy" />
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="video" data-src="/portfolio/media/museum-hologram.mp4" data-poster="/portfolio/media/posters/museum-hologram.jpg" data-alt="Museum shown as a tabletop hologram" aria-label="Show Museum shown as a tabletop hologram">
+                <img src="/portfolio/media/posters/museum-hologram.jpg" alt="" loading="lazy" /><span class="viewer__play" aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+          </div>
+          <div class="case-study__body">
+            <p class="case-study__eyebrow">3D &amp; Stylized &middot; AR &amp; XR &middot; Experiential / Activations</p>
+            <h3 class="case-study__title">Dame Dash: Virtual Museum</h3>
+            <p class="case-study__meta">Dame Dash &middot; 2022 &middot; 3D Environment Design</p>
+            
+
+            <div class="case-study__row">
+              <p class="case-study__row-label">Brief</p>
+              <p class="case-study__row-value">Design a museum that exists only in 3D, where visitors can look around the architecture and the art from a browser or a headset.</p>
+            </div>
+            
+            
+            <div class="case-study__row">
+              <p class="case-study__row-label">What I did</p>
+              <p class="case-study__row-value">Designed and rendered the building, the courtyard and an immersive ocean gallery, then published it as an interactive 360 tour.</p>
+            </div>
+            
+
+            
+            
+            
+            
+          </div>
+          
+        </article>
+
+          <article class="case-study" data-category="3d ar-xr" id="sunsex-mushrooms">
+          <div class="case-study__media">
+            <div class="viewer" data-viewer>
+            <div class="viewer__stage">
+              <video class="viewer__el" src="/portfolio/media/mushrooms.mp4" poster="/portfolio/media/posters/mushrooms.jpg" muted loop playsinline preload="metadata" controls aria-label="SunSex Mushrooms, the series in motion"></video>
+            </div>
+            <div class="viewer__strip" role="tablist" aria-label="SunSex Mushrooms: Stylized Character Series media">
+              <button type="button" class="viewer__thumb viewer__thumb--active" role="tab" aria-selected="true" data-type="video" data-src="/portfolio/media/mushrooms.mp4" data-poster="/portfolio/media/posters/mushrooms.jpg" data-alt="SunSex Mushrooms, the series in motion" aria-label="Show SunSex Mushrooms, the series in motion">
+                <img src="/portfolio/media/posters/mushrooms.jpg" alt="" loading="lazy" /><span class="viewer__play" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="image" data-src="/portfolio/media/mushroom-pink-slip.jpg" data-alt="Pink Slip mushroom" aria-label="Show Pink Slip mushroom">
+                <img src="/portfolio/media/mushroom-pink-slip.jpg" alt="" loading="lazy" />
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="image" data-src="/portfolio/media/mushroom-phunky.jpg" data-alt="Grinning character mushroom" aria-label="Show Grinning character mushroom">
+                <img src="/portfolio/media/mushroom-phunky.jpg" alt="" loading="lazy" />
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="image" data-src="/portfolio/media/mushroom-skull.jpg" data-alt="Skull mushroom" aria-label="Show Skull mushroom">
+                <img src="/portfolio/media/mushroom-skull.jpg" alt="" loading="lazy" />
+              </button>
+              <button type="button" class="viewer__thumb" role="tab" aria-selected="false" data-type="image" data-src="/portfolio/media/mushroom-salt.jpg" data-alt="Salt shaker mushroom" aria-label="Show Salt shaker mushroom">
+                <img src="/portfolio/media/mushroom-salt.jpg" alt="" loading="lazy" />
+              </button>
+            </div>
+          </div>
+          </div>
+          <div class="case-study__body">
+            <p class="case-study__eyebrow">3D &amp; Stylized &middot; AR &amp; XR</p>
+            <h3 class="case-study__title">SunSex Mushrooms: Stylized Character Series</h3>
+            <p class="case-study__meta">Self-initiated &middot; 2021 to 2022 &middot; Concept, 3D and AR</p>
+            
+
+            <div class="case-study__row">
+              <p class="case-study__row-label">Brief</p>
+              <p class="case-study__row-value">A collectible series where every mushroom is its own character, with its own material, story and mood.</p>
+            </div>
+            
+            
+            <div class="case-study__row">
+              <p class="case-study__row-label">What I did</p>
+              <p class="case-study__row-value">Designed, modeled and rendered the full series, and turned mushrooms into AR effects people could place in their own space.</p>
+            </div>
+            
+
+            
+            
+            
+            
+          </div>
+          
+        </article>
+
           <article class="case-study" data-category="web-game ai vfx" id="sunsex-world">
           <div class="case-study__media">
             <div class="viewer" data-viewer>
@@ -429,7 +686,7 @@
           
         </article>
 
-          <article class="case-study case-study--has-emblem" data-category="brand vfx" id="yeezy-ad-creation">
+          <article class="case-study case-study--has-emblem" data-category="3d brand vfx" id="yeezy-ad-creation">
           <div class="case-study__media">
             <div class="viewer" data-viewer>
             <div class="viewer__stage">
@@ -449,7 +706,7 @@
           </div>
           </div>
           <div class="case-study__body">
-            <p class="case-study__eyebrow">Brand &amp; Product &middot; CGI &amp; VFX</p>
+            <p class="case-study__eyebrow">3D &amp; Stylized &middot; Brand &amp; Product &middot; CGI &amp; VFX</p>
             <h3 class="case-study__title">YEEZY: Pods Product Visuals</h3>
             <p class="case-study__meta">Ye / YEEZY &middot; 3D Artist and Designer</p>
             
@@ -473,7 +730,7 @@
           </div>
         </article>
 
-          <article class="case-study" data-category="vfx" id="magic-johnson-animation">
+          <article class="case-study" data-category="3d vfx" id="magic-johnson-animation">
           <div class="case-study__media">
             <div class="viewer" data-viewer>
             <div class="viewer__stage">
@@ -483,7 +740,7 @@
           </div>
           </div>
           <div class="case-study__body">
-            <p class="case-study__eyebrow">CGI &amp; VFX</p>
+            <p class="case-study__eyebrow">3D &amp; Stylized &middot; CGI &amp; VFX</p>
             <h3 class="case-study__title">Magic Johnson: 3D Animation</h3>
             <p class="case-study__meta">Magic Johnson &middot; 3D Artist</p>
             
@@ -505,7 +762,7 @@
           
         </article>
 
-          <article class="case-study" data-category="vfx brand" id="air-jordan-3d-sneaker">
+          <article class="case-study" data-category="3d vfx brand" id="air-jordan-3d-sneaker">
           <div class="case-study__media">
             <div class="viewer" data-viewer>
             <div class="viewer__stage">
@@ -522,7 +779,7 @@
           </div>
           </div>
           <div class="case-study__body">
-            <p class="case-study__eyebrow">CGI &amp; VFX &middot; Brand &amp; Product</p>
+            <p class="case-study__eyebrow">3D &amp; Stylized &middot; CGI &amp; VFX &middot; Brand &amp; Product</p>
             <h3 class="case-study__title">Air Jordan: 3D Sneaker Rendition</h3>
             <p class="case-study__meta">Jordan Brand &middot; 3D Artist</p>
             

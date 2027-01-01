@@ -10,7 +10,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-import { siteMeta, clients, categories, about, caseStudies } from "./data/projects.js";
+import { siteMeta, clients, heroReel, categories, about, caseStudies } from "./data/projects.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_PATH = path.join(__dirname, "index.html");
@@ -23,9 +23,11 @@ const escapeHtml = (str) =>
 const categoryLabel = (id) => categories.find((c) => c.id === id)?.label ?? id;
 
 function renderCredibility() {
-  const clientItems = clients
-    .map((name) => `<li class="credibility__client">${escapeHtml(name)}</li>`)
-    .join("\n            ");
+  const tile = (c) =>
+    c.logo
+      ? `<li class="client-tile client-tile--logo"><img src="${escapeHtml(c.logo)}" alt="" width="120" height="56" /><span class="client-tile__name">${escapeHtml(c.name)}</span></li>`
+      : `<li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="${escapeHtml(c.name)}" role="text">${c.lines.map((l) => `<span aria-hidden="true">${escapeHtml(l)}</span>`).join("")}</span></li>`;
+  const clientItems = clients.map(tile).join("\n              ");
 
   const secondary = siteMeta.secondaryAward
     ? `<p class="credibility__award-secondary">${escapeHtml(siteMeta.secondaryAward.name)} &middot; ${escapeHtml(siteMeta.secondaryAward.note)}</p>`
@@ -45,11 +47,58 @@ function renderCredibility() {
           </div>
         </div>
         <div class="credibility__clients">
-          <p class="credibility__clients-label">Selected clients</p>
-          <ul class="credibility__client-list">
-            ${clientItems}
-          </ul>
+          <div class="credibility__clients-head">
+            <p class="credibility__clients-label">Selected clients</p>
+            <button type="button" class="text-btn" id="clients-toggle" aria-pressed="false">pause</button>
+          </div>
+          <!-- Two identical sets: the loop slides exactly one set width. -->
+          <div class="client-carousel" id="client-carousel">
+            <div class="client-carousel__track">
+            <ul class="client-carousel__set">
+              ${clientItems}
+            </ul>
+            <ul class="client-carousel__set" aria-hidden="true">
+              ${clientItems}
+            </ul>
+            </div>
+          </div>
         </div>`;
+}
+
+// Overlay that takes over the hero frame after the opener (see js/main.js).
+function renderHeroReel() {
+  const titleOf = (id) => {
+    const cs = caseStudies.find((c) => c.id === id);
+    if (!cs) throw new Error(`heroReel shot "${id}" has no case study`);
+    return cs;
+  };
+  const first = heroReel.shots[0];
+  const segments = heroReel.shots
+    .map((shot) => {
+      titleOf(shot.id);
+      return `<button type="button" class="reel__seg" data-id="${shot.id}" data-label="${escapeHtml(shot.label)}" data-skill="${escapeHtml(shot.skill)}" data-filter="${shot.filter}" aria-label="Show ${escapeHtml(shot.label)}"><span></span></button>`;
+    })
+    .join("\n              ");
+
+  return `<div class="reel" id="hero-reel" data-seconds="${heroReel.seconds}" inert>
+            <video class="reel__video" data-src="${escapeHtml(heroReel.src)}" poster="${escapeHtml(heroReel.poster)}" muted loop playsinline preload="none" aria-label="Project highlights reel"></video>
+            <div class="reel__top">
+              <button type="button" class="reel__ctl" id="reel-replay">replay intro</button>
+              <button type="button" class="reel__ctl" id="reel-toggle">pause</button>
+            </div>
+            <div class="reel__bottom">
+              <a class="reel__skill" href="#work" data-filter-link="${first.filter}">I do <strong>${escapeHtml(first.skill)}</strong></a>
+              <a class="reel__title" href="#${first.id}"><span>${escapeHtml(first.label)}</span> &rarr;</a>
+              <div class="reel__segs">
+              ${segments}
+              </div>
+              <div class="reel__cta">
+                <a class="btn reel__btn reel__btn--main" href="#contact">contact Munzir</a>
+                <a class="btn reel__btn" href="#work" data-filter-link="all">previous work</a>
+                <a class="btn reel__btn" href="#about">all skills</a>
+              </div>
+            </div>
+          </div>`;
 }
 
 function renderFilters() {
@@ -248,6 +297,7 @@ async function build() {
   let html = await readFile(INDEX_PATH, "utf8");
 
   html = replaceBetween(html, "HEADER_CONTACT", renderHeaderContact());
+  html = replaceBetween(html, "HERO_REEL", renderHeroReel());
   html = replaceBetween(html, "CREDIBILITY", renderCredibility());
   html = replaceBetween(html, "FILTERS", renderFilters());
   html = replaceBetween(html, "CASE_STUDIES", caseStudies.map(renderCaseStudy).join("\n\n          "));

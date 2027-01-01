@@ -48,29 +48,57 @@ export const siteMeta = {
   },
 };
 
+// Client carousel. Every tile is the same size. `logo` shows the mark with the
+// name under it; `lines` stacks the name in the header font, and js/main.js
+// sizes each line to fill the tile.
+const logo = (name, file) => ({ name, logo: MEDIA + "logos/" + file });
+const stack = (name, ...lines) => ({ name, lines });
+
 export const clients = [
-  "Tyler, the Creator",
-  "Lil Uzi Vert",
-  "Ye",
-  "Paramount",
-  "Magic Johnson",
-  "Jordan Brand",
-  "Hulu",
-  "Clarks",
-  "GBNY",
-  "Daily Paper",
-  "Stranger Things",
-  "OVO",
-  "JD Sports",
-  "Tom Brady",
-  "Dame Dash",
-  "RCA Records",
-  "Atlantic Records",
+  logo("JD Sports", "jd-sports.svg"),
+  stack("Tyler, the Creator", "Tyler,", "the Creator"),
+  logo("Hulu", "hulu.svg"),
+  stack("Lil Uzi Vert", "Lil Uzi", "Vert"),
+  logo("Jordan Brand", "jordan.svg"),
+  stack("Ye", "Ye"),
+  logo("Paramount", "paramount.svg"),
+  stack("Daily Paper", "Daily", "Paper"),
+  logo("Stranger Things", "stranger-things.svg"),
+  stack("Magic Johnson", "Magic", "Johnson"),
+  logo("RCA Records", "rca.svg"),
+  stack("Teezo Touchdown", "Teezo", "Touchdown"),
+  stack("OVO", "OVO"),
+  logo("Atlantic Records", "atlantic.svg"),
+  stack("Dame Dash", "Dame", "Dash"),
+  stack("Clarks", "Clarks"),
+  stack("Tom Brady", "Tom", "Brady"),
+  stack("GBNY", "GBNY"),
 ];
+
+// Highlights that replace the hero photo 5 seconds after the opener ends.
+// One entry per shot in media/hero-reel.mp4, in order, `seconds` each.
+// `skill` is the button label, `filter` the project tab it opens.
+export const heroReel = {
+  src: MEDIA + "hero-reel.mp4",
+  poster: POSTER + "hero-reel.jpg",
+  seconds: 2,
+  shots: [
+    { id: "uzi-vert-ufo", label: "Lil Uzi Vert UFO", skill: "mixed reality", filter: "ar-xr" },
+    { id: "daily-paper-new-era", label: "Daily Paper x New Era", skill: "3D worlds", filter: "3d" },
+    { id: "tyler-the-creator-cgi", label: "Tyler, the Creator", skill: "CGI and VFX", filter: "vfx" },
+    { id: "teezo-touchdown", label: "Teezo Touchdown", skill: "stylized 3D", filter: "3d" },
+    { id: "magic-johnson-animation", label: "Magic Johnson", skill: "3D animation", filter: "3d" },
+    { id: "sunsex-mushrooms", label: "SunSex Mushrooms", skill: "character design", filter: "3d" },
+    { id: "tana-exe", label: "TANA.EXE", skill: "browser games", filter: "web-game" },
+    { id: "dame-dash-museum", label: "Dame Dash Museum", skill: "virtual spaces", filter: "ar-xr" },
+    { id: "air-jordan-3d-sneaker", label: "Air Jordan", skill: "product renders", filter: "brand" },
+  ],
+};
 
 export const categories = [
   { id: "experiential", label: "Experiential / Activations" },
   { id: "ar-xr", label: "AR & XR" },
+  { id: "3d", label: "3D & Stylized" },
   { id: "vfx", label: "CGI & VFX" },
   { id: "web-game", label: "Games & Interactive" },
   { id: "ai", label: "AI" },
@@ -224,6 +252,111 @@ export const caseStudies = [
     link: "https://x.com/EmpireStateBldg/status/1947446591821942998",
   },
   {
+    id: "daily-paper-new-era",
+    flagship: false,
+    category: ["3d", "brand", "vfx"],
+    title: "Daily Paper x New Era: Isometric City Caps",
+    client: "Daily Paper",
+    year: 2024,
+    role: "Concept, 3D and Animation",
+    brief:
+      "Launch the Daily Paper x New Era City Caps for London, New York and Amsterdam with one looping CGI film.",
+    challenge: null,
+    concept:
+      "Treat the drop like an open-world game. An airport tray becomes the menu, you pick a city, and the camera lands in an isometric build of the Daily Paper New York store.",
+    execution:
+      "Came up with the concept and built it in 3D: the caps, the tray menu, the street and the storefront, then animated the full loop.",
+    result: "Released by Daily Paper for the November 2024 launch.",
+    reach: [],
+    credits: null,
+    press: [],
+    media: [
+      video("dp-new-era.mp4", "Daily Paper x New Era City Caps film"),
+      image("dp-nyc-store.jpg", "Isometric build of the Daily Paper New York store"),
+      image("dp-cap.jpg", "City Cap 3D render"),
+    ],
+    link: null,
+  },
+  {
+    id: "teezo-touchdown",
+    flagship: false,
+    category: ["3d", "ar-xr", "vfx"],
+    title: "Teezo Touchdown: Sticky Note World",
+    client: "Teezo Touchdown / RCA Records",
+    year: 2023,
+    role: "3D Artist, CGI and Mixed Reality",
+    brief:
+      "Take the sticky note, Teezo's handwritten calling card, and blow it up for his album release and the Spend the Night tour.",
+    challenge: null,
+    concept: null,
+    execution:
+      "Built a tour bus covered in sticky notes with the tour name molded into the tires, composited a giant CGI note onto the bridge in DUMBO, and modeled a full isometric corner store.",
+    result: null,
+    reach: [],
+    credits: null,
+    press: [],
+    media: [
+      video("teezo-bus.mp4", "CGI tour bus covered in sticky notes"),
+      video("teezo-store.mp4", "Isometric Teezo corner store"),
+      image("teezo-sticky-dumbo.jpg", "Giant CGI sticky note on the bridge in DUMBO"),
+    ],
+    link: null,
+  },
+  {
+    id: "dame-dash-museum",
+    flagship: false,
+    category: ["3d", "ar-xr", "experiential"],
+    title: "Dame Dash: Virtual Museum",
+    client: "Dame Dash",
+    year: 2022,
+    role: "3D Environment Design",
+    brief:
+      "Design a museum that exists only in 3D, where visitors can look around the architecture and the art from a browser or a headset.",
+    challenge: null,
+    concept: null,
+    execution:
+      "Designed and rendered the building, the courtyard and an immersive ocean gallery, then published it as an interactive 360 tour.",
+    result: null,
+    reach: [],
+    credits: null,
+    press: [],
+    media: [
+      image("museum-exterior.jpg", "Museum exterior with sculptural roof"),
+      image("museum-ocean.jpg", "Immersive ocean gallery"),
+      image("museum-courtyard.jpg", "Museum courtyard"),
+      image("museum-plan.jpg", "Museum with the roof removed"),
+      video("museum-hologram.mp4", "Museum shown as a tabletop hologram"),
+    ],
+    link: null,
+  },
+  {
+    id: "sunsex-mushrooms",
+    flagship: false,
+    category: ["3d", "ar-xr"],
+    title: "SunSex Mushrooms: Stylized Character Series",
+    client: "Self-initiated",
+    year: "2021 to 2022",
+    role: "Concept, 3D and AR",
+    brief:
+      "A collectible series where every mushroom is its own character, with its own material, story and mood.",
+    challenge: null,
+    concept: null,
+    execution:
+      "Designed, modeled and rendered the full series, and turned mushrooms into AR effects people could place in their own space.",
+    result: null,
+    reach: [],
+    credits: null,
+    press: [],
+    media: [
+      video("mushrooms.mp4", "SunSex Mushrooms, the series in motion"),
+      image("mushroom-pink-slip.jpg", "Pink Slip mushroom"),
+      image("mushroom-phunky.jpg", "Grinning character mushroom"),
+      image("mushroom-skull.jpg", "Skull mushroom"),
+      image("mushroom-salt.jpg", "Salt shaker mushroom"),
+    ],
+    link: null,
+  },
+  {
     id: "sunsex-world",
     flagship: false,
     category: ["web-game", "ai", "vfx"],
@@ -252,7 +385,7 @@ export const caseStudies = [
   {
     id: "yeezy-ad-creation",
     flagship: false,
-    category: ["brand", "vfx"],
+    category: ["3d", "brand", "vfx"],
     title: "YEEZY: Pods Product Visuals",
     client: "Ye / YEEZY",
     year: null,
@@ -277,7 +410,7 @@ export const caseStudies = [
   {
     id: "magic-johnson-animation",
     flagship: false,
-    category: ["vfx"],
+    category: ["3d", "vfx"],
     title: "Magic Johnson: 3D Animation",
     client: "Magic Johnson",
     year: null,
@@ -296,7 +429,7 @@ export const caseStudies = [
   {
     id: "air-jordan-3d-sneaker",
     flagship: false,
-    category: ["vfx", "brand"],
+    category: ["3d", "vfx", "brand"],
     title: "Air Jordan: 3D Sneaker Rendition",
     client: "Jordan Brand",
     year: null,

@@ -6,6 +6,19 @@
 
   if (!tabs.length || !cards.length) return;
 
+  // Links elsewhere on the page can open a tab, and a link to a project that
+  // the current tab hides switches back to All so there is something to land on.
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest('a[href^="#"]');
+    if (!link) return;
+    let filter = link.dataset.filterLink;
+    if (!filter) {
+      const target = document.getElementById(link.hash.slice(1));
+      if (target && target.classList.contains("case-study--hidden")) filter = "all";
+    }
+    if (filter) document.querySelector(`.filter-tab[data-filter="${filter}"]`)?.click();
+  });
+
   tabs.forEach((tab) => {
     tab.addEventListener("click", () => {
       const filter = tab.dataset.filter;
@@ -112,17 +125,161 @@
   viewers.forEach((v) => io.observe(v));
 })();
 
-// Hero opener: plays the intro video once, then settles on the Clio photo
-// in the same spot. Falls back to the photo immediately if the video can't
-// play at all (e.g. unsupported format): the photo is real markup either way.
+// Hero: the opener autoplays once, settles on the Clio photo, and 5 seconds
+// later the highlights reel takes over the same frame. If a browser refuses to
+// autoplay (battery savers do), the first touch, scroll or key press starts it.
 (() => {
   const visual = document.getElementById("hero-visual");
   const opener = document.getElementById("hero-opener");
+  const reel = document.getElementById("hero-reel");
+  if (!visual || !opener || !reel) return;
 
-  if (!visual || !opener) return;
+  const REEL_DELAY = 5000;
+  const GIVE_UP = 8000;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const gestures = ["pointerdown", "touchstart", "keydown", "scroll"];
 
-  const settle = () => visual.classList.add("hero__visual--settled");
+  const clip = reel.querySelector(".reel__video");
+  const segs = [...reel.querySelectorAll(".reel__seg")];
+  const skill = reel.querySelector(".reel__skill");
+  const skillText = skill.querySelector("strong");
+  const title = reel.querySelector(".reel__title");
+  const titleText = title.querySelector("span");
+  const toggle = document.getElementById("reel-toggle");
+  const replay = document.getElementById("reel-replay");
+  const seconds = Number(reel.dataset.seconds);
 
-  opener.addEventListener("ended", settle, { once: true });
-  opener.addEventListener("error", settle, { once: true });
+  let reelTimer = 0;
+  let giveUpTimer = 0;
+  let current = 0;
+  let held = reduced; // paused by the visitor, or by their motion setting
+  let inView = true;
+
+  /* ----- opener ----- */
+  const playOpener = () => {
+    opener.muted = true;
+    opener.play().catch(() => {});
+  };
+  const onGesture = () => playOpener();
+  const disarm = () => {
+    clearTimeout(giveUpTimer);
+    gestures.forEach((g) => window.removeEventListener(g, onGesture));
+  };
+  const settle = () => {
+    disarm();
+    visual.classList.add("hero__visual--settled");
+    clearTimeout(reelTimer);
+    reelTimer = setTimeout(showReel, REEL_DELAY);
+  };
+  const startOpener = () => {
+    clearTimeout(reelTimer);
+    visual.classList.remove("hero__visual--settled", "hero__visual--reel");
+    reel.inert = true;
+    clip.pause();
+    opener.currentTime = 0;
+    playOpener();
+    gestures.forEach((g) => window.addEventListener(g, onGesture, { passive: true }));
+    giveUpTimer = setTimeout(settle, GIVE_UP);
+  };
+
+  opener.addEventListener("playing", disarm);
+  opener.addEventListener("ended", settle);
+  opener.addEventListener("error", settle);
+
+  /* ----- reel ----- */
+  const swap = (el, text) => {
+    el.textContent = text;
+    el.classList.remove("reel__swap");
+    void el.offsetWidth; // restart the animation
+    el.classList.add("reel__swap");
+  };
+  const show = (i) => {
+    if (i === current) return;
+    current = i;
+    const { id, label, skill: name, filter } = segs[i].dataset;
+    title.setAttribute("href", `#${id}`);
+    swap(titleText, label);
+    skill.dataset.filterLink = filter;
+    swap(skillText, name);
+  };
+  const paint = () => {
+    const t = clip.currentTime / seconds;
+    show(Math.min(segs.length - 1, Math.floor(t)));
+    segs.forEach((seg, i) => seg.style.setProperty("--p", Math.max(0, Math.min(1, t - i))));
+  };
+  const tick = () => {
+    paint();
+    if (!clip.paused) requestAnimationFrame(tick);
+  };
+  const syncReel = () => {
+    const on = visual.classList.contains("hero__visual--reel");
+    if (on && inView && !held) clip.play().catch(() => { held = true; syncReel(); });
+    else clip.pause();
+    toggle.textContent = held ? "play" : "pause";
+  };
+  function showReel() {
+    if (!clip.src) clip.src = clip.dataset.src;
+    visual.classList.add("hero__visual--reel");
+    reel.inert = false;
+    syncReel();
+  }
+
+  clip.addEventListener("play", tick);
+  clip.addEventListener("seeked", paint);
+  toggle.addEventListener("click", () => { held = !held; syncReel(); });
+  replay.addEventListener("click", startOpener);
+  segs.forEach((seg, i) => seg.addEventListener("click", () => { clip.currentTime = i * seconds + 0.05; }));
+
+  // Hold the shot while the mouse is on the links, so they don't change
+  // under the cursor.
+  const bottom = reel.querySelector(".reel__bottom");
+  bottom.addEventListener("mouseenter", () => clip.pause());
+  bottom.addEventListener("mouseleave", syncReel);
+
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      syncReel();
+    }, { threshold: 0.2 }).observe(visual);
+  }
+
+  if (reduced) {
+    opener.removeAttribute("autoplay");
+    opener.pause();
+    settle();
+  } else if (opener.ended) {
+    settle();
+  } else if (opener.currentTime === 0 || opener.paused) {
+    startOpener();
+  }
+})();
+
+// Client carousel: size each stacked line to fill its tile, and let people
+// pause the loop.
+(() => {
+  const carousel = document.getElementById("client-carousel");
+  const toggle = document.getElementById("clients-toggle");
+  if (!carousel || !toggle) return;
+
+  const fit = () => {
+    carousel.querySelectorAll(".client-tile--text").forEach((tile) => {
+      const style = getComputedStyle(tile);
+      const maxW = tile.clientWidth - 2 * parseFloat(style.paddingLeft);
+      const maxH = tile.clientHeight - 2 * parseFloat(style.paddingTop);
+      const lines = [...tile.querySelectorAll(".client-tile__stack > span")];
+      lines.forEach((l) => { l.style.fontSize = "100px"; });
+      const sizes = lines.map((l) => (100 * maxW) / l.getBoundingClientRect().width);
+      const total = sizes.reduce((a, b) => a + b, 0);
+      const k = Math.min(1, maxH / total);
+      lines.forEach((l, i) => { l.style.fontSize = `${sizes[i] * k}px`; });
+    });
+  };
+  if (document.fonts) document.fonts.load('32px "Anton"').then(fit, fit);
+  else fit();
+
+  toggle.addEventListener("click", () => {
+    const paused = carousel.classList.toggle("client-carousel--paused");
+    toggle.textContent = paused ? "play" : "pause";
+    toggle.setAttribute("aria-pressed", String(paused));
+  });
 })();
