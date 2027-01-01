@@ -1267,7 +1267,7 @@ body { overflow-x: clip; }
 .magnet {
   position: absolute;
   top: -22px;
-  left: -14px;
+  left: -9px;
   z-index: 3;
   width: calc(var(--w) * 0.78px);
   height: auto;
@@ -1279,6 +1279,8 @@ body { overflow-x: clip; }
 }
 .case-study:hover .magnet { transform: rotate(-3deg) scale(1.05); }
 @media (min-width: 780px) {
-  .magnet { top: -30px; left: -30px; width: calc(var(--w) * 1px); }
+  .magnet { top: -30px; left: -8px; width: calc(var(--w) * 1px); }
 }
+/* Side margins are wide enough to hang further out. */
+@media (min-width: 1180px) { .magnet { left: -30px; } }
 @media (prefers-reduced-motion: reduce) { .magnet { transition: none; } }
