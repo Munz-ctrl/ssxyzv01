@@ -108,7 +108,7 @@ export const siteMeta = {
     {
       name: "Clio Award",
       note: "Winner 2026",
-      detail: "Music / Branded Content",
+      detail: "Music Marketing: Innovation",
       image: MEDIA + "award-clio.webp",
       imageAlt: "Clio Award statue",
       width: 206,
@@ -220,7 +220,7 @@ export const caseStudies = [
     execution:
       "Came up with the idea and, once the client approved it, led it to release as Creative Lead: directed the shoot and ran the CGI and VFX pipeline, from the UFO design through to the final mixed reality footage.",
     result:
-      "Won a 2026 Clio Award (Music / Branded Content) and was covered by outlets including Complex and The New Yorker.",
+      "Won a 2026 Clio Award (Music Marketing: Innovation) and was covered by outlets including Complex and The New Yorker.",
     reach: [
       { value: "Clio", label: "Award winner 2026" },
     ],
