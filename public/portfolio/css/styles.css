@@ -16,7 +16,7 @@
   --radius-md: 12px;
   --radius-lg: 20px;
   --shadow: 0 24px 50px rgba(0, 0, 0, 0.16);
-  --header-h: 64px;
+  --header-h: 52px;
   --max-w: 1120px;
   --transition: 0.2s ease;
 }
@@ -1011,12 +1011,6 @@ button, input, select, textarea { font-family: inherit; }
   background: #111;
   color: #fff;
 }
-@media (max-width: 600px) {
-  .site-contact { gap: 6px; }
-  .site-contact__link { padding: 6px 8px; font-size: 0.7rem; }
-  .brand__role, .site-header [class*="role"] { font-size: 0.65rem; }
-}
-
 /* Deep links (/portfolio#dressup) land below the fixed header. */
 .case-study { scroll-margin-top: calc(var(--header-h) + 16px); }
 
@@ -1199,3 +1193,96 @@ body { overflow-x: clip; }
 }
 .viewer__strip--grid .viewer__thumb { width: 58px; height: 58px; opacity: 0.85; }
 .viewer__strip--grid .viewer__thumb--active { opacity: 1; border-color: #fff; }
+
+/* Header: one slim row, links share the width evenly. */
+.site-header { transition: height 0.25s ease; }
+.site-header__inner { height: 100%; gap: 0; }
+.brand {
+  flex: 0 0 auto;
+  max-width: 200px;
+  margin-right: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: max-width 0.3s ease, margin 0.3s ease, opacity 0.2s ease, visibility 0.3s;
+}
+/* The big name is on screen, so the small one steps aside. */
+.site-header--top .brand { max-width: 0; margin-right: 0; opacity: 0; visibility: hidden; }
+.site-nav, .site-contact { height: 100%; align-items: center; gap: 8px; min-width: 0; }
+.site-nav { flex: 3 1 0; margin-right: 8px; }
+.site-contact { flex: 4 1 0; }
+/* The link is as tall as the bar for an easy tap; the box drawn inside is slimmer. */
+.site-nav__link,
+.site-contact__link {
+  flex: 1 1 auto;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  display: flex;
+  align-items: center;
+  text-align: center;
+  font-size: 0.78rem;
+}
+.site-contact__link:hover { background: none; color: inherit; }
+.site-nav__link > span,
+.site-contact__link > span {
+  flex: 1;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  transition: border-color 0.2s ease;
+}
+.site-contact__link > span { border-color: #111; }
+.site-contact__link:hover > span { background: #111; color: #fff; }
+
+/* From Selected Work down: thinner, no boxes. */
+.site-header--mini { height: 32px; }
+.site-header--mini .brand__role { display: none; }
+.site-header--mini .site-contact__link > span { border-color: transparent; }
+.site-header--mini .site-contact__link,
+.site-header--mini .site-nav__link { position: relative; }
+/* Taps just under the thin bar still count. */
+.site-header--mini .site-contact__link::after,
+.site-header--mini .site-nav__link::after { content: ""; position: absolute; inset: 0 0 -8px; }
+
+.hero__more { display: none; }
+
+@media (max-width: 719px) {
+  :root { --header-h: 42px; }
+  .site-header--mini { height: 30px; }
+  .site-header__inner { padding-inline: 12px; }
+  .brand { margin-right: 8px; }
+  .brand__name { font-size: 0.68rem; letter-spacing: -0.03em; }
+  .brand__role { display: none; }
+  .site-contact { gap: 5px; }
+  .site-contact__link { font-size: 0.66rem; letter-spacing: -0.02em; }
+  .site-contact__link > span { padding: 5px 3px; }
+  .site-header--top .site-contact__link { font-size: 0.74rem; }
+}
+/* No room for the name beside four buttons. */
+@media (max-width: 339px) { .brand { display: none; } }
+
+/* Phone intro: short copy, so the opener video shows right away. */
+@media (max-width: 859px) {
+  .hero { padding-top: calc(var(--header-h) + 14px); }
+  .hero__inner { gap: 14px; }
+  .hero__eyebrow { font-size: 0.7rem; margin-bottom: 4px; }
+  .hero__title { font-size: clamp(1.8rem, 8.4vw, 2.6rem); margin-bottom: 6px; }
+  .hero__subtitle { font-size: 0.84rem; line-height: 1.35; margin-bottom: 4px; }
+  .hero__tagline { font-size: 0.76rem; line-height: 1.45; margin-bottom: 10px; }
+  .hero__actions { gap: 6px; }
+  .hero__actions .btn { padding: 7px 10px; font-size: 0.8rem; }
+  .hero__more {
+    display: inline;
+    border: 0;
+    padding: 8px 4px;
+    margin: -8px 0;
+    background: none;
+    color: var(--fg);
+    font-size: inherit;
+    cursor: pointer;
+  }
+  .hero__tagline:not(.hero__tagline--open) .hero__more-text { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-header, .brand { transition: none; }
+}

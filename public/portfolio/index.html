@@ -30,7 +30,9 @@
 </head>
 <body>
 
-  <header class="site-header">
+  <!-- js/main.js swaps the classes: --top while the big name is on screen,
+       --mini from Selected Work down. -->
+  <header class="site-header site-header--top" id="site-header">
     <div class="site-header__inner">
       <a href="#top" class="brand">
         <span class="brand__name">Munzir Mukhtar</span>
@@ -38,18 +40,18 @@
       </a>
 
       <nav class="site-nav" aria-label="Primary">
-        <a href="#work" class="site-nav__link">Work</a>
-        <a href="#about" class="site-nav__link">About</a>
-        <a href="#contact" class="site-nav__link">Contact</a>
+        <a href="#work" class="site-nav__link"><span>Work</span></a>
+        <a href="#about" class="site-nav__link"><span>About</span></a>
+        <a href="#contact" class="site-nav__link"><span>Contact</span></a>
       </nav>
 
       <!-- Persistent, one-click contact: always visible -->
       <div class="site-contact">
         <!-- HEADER_CONTACT:START -->
-        <a href="mailto:77PhoenixLane@gmail.com" class="site-contact__link" aria-label="Email Munzir">Email</a>
-        <a href="https://www.linkedin.com/in/munzir-mukhtar-85ab47363" class="site-contact__link" target="_blank" rel="noopener" aria-label="Munzir on LinkedIn">LinkedIn</a>
-        <a href="https://instagram.com/munzir_here" class="site-contact__link" target="_blank" rel="noopener" aria-label="Munzir on Instagram">Instagram</a>
-        <a href="/portfolio/media/Munzir-Mukhtar-Resume.pdf" class="site-contact__link" target="_blank" rel="noopener">Resume</a>
+        <a href="mailto:77PhoenixLane@gmail.com" class="site-contact__link" aria-label="Email Munzir"><span>Email</span></a>
+        <a href="https://www.linkedin.com/in/munzir-mukhtar-85ab47363" class="site-contact__link" target="_blank" rel="noopener" aria-label="Munzir on LinkedIn"><span>LinkedIn</span></a>
+        <a href="https://instagram.com/munzir_here" class="site-contact__link" target="_blank" rel="noopener" aria-label="Munzir on Instagram"><span>Instagram</span></a>
+        <a href="/portfolio/media/Munzir-Mukhtar-Resume.pdf" class="site-contact__link" target="_blank" rel="noopener"><span>Resume</span></a>
         <!-- HEADER_CONTACT:END -->
       </div>
     </div>
@@ -64,7 +66,8 @@
           <p class="hero__eyebrow">Clio Award Winner &middot; Founder, Virtuosus</p>
           <h1 class="hero__title">Munzir Mukhtar</h1>
           <p class="hero__subtitle">Creative Technologist &middot; 3D, Mixed Reality and Interactive</p>
-          <p class="hero__tagline">I build 3D that people experience: mixed reality activations, CGI moments, browser games and interactive worlds for artists and brands.</p>
+          <p class="hero__tagline">I build 3D that people experience<span class="hero__more-text" id="hero-more-text">: mixed reality activations, CGI moments, browser games and interactive worlds for artists and brands.</span>
+            <button type="button" class="hero__more" id="hero-more" aria-expanded="false" aria-controls="hero-more-text">[ more ]</button></p>
           <div class="hero__actions">
             <a href="#work" class="btn btn--primary">See the work</a>
             <a href="mailto:77PhoenixLane@gmail.com" class="btn btn--ghost">Get in touch</a>

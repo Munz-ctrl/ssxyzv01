@@ -251,13 +251,13 @@ function renderAbout() {
 // contact section once their URLs are set in siteMeta.
 function renderHeaderContact() {
   const links = [
-    `<a href="mailto:${escapeHtml(siteMeta.email)}" class="site-contact__link" aria-label="Email Munzir">Email</a>`,
+    `<a href="mailto:${escapeHtml(siteMeta.email)}" class="site-contact__link" aria-label="Email Munzir"><span>Email</span></a>`,
     siteMeta.linkedin
-      ? `<a href="${escapeHtml(siteMeta.linkedin)}" class="site-contact__link" target="_blank" rel="noopener" aria-label="Munzir on LinkedIn">LinkedIn</a>`
+      ? `<a href="${escapeHtml(siteMeta.linkedin)}" class="site-contact__link" target="_blank" rel="noopener" aria-label="Munzir on LinkedIn"><span>LinkedIn</span></a>`
       : "",
-    `<a href="${escapeHtml(siteMeta.instagram.url)}" class="site-contact__link" target="_blank" rel="noopener" aria-label="Munzir on Instagram">Instagram</a>`,
+    `<a href="${escapeHtml(siteMeta.instagram.url)}" class="site-contact__link" target="_blank" rel="noopener" aria-label="Munzir on Instagram"><span>Instagram</span></a>`,
     siteMeta.resume
-      ? `<a href="${escapeHtml(siteMeta.resume)}" class="site-contact__link" target="_blank" rel="noopener">Resume</a>`
+      ? `<a href="${escapeHtml(siteMeta.resume)}" class="site-contact__link" target="_blank" rel="noopener"><span>Resume</span></a>`
       : "",
   ];
   return links.filter(Boolean).join("\n        ");

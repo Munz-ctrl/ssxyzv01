@@ -395,3 +395,35 @@
     toggle.setAttribute("aria-pressed", String(paused));
   });
 })();
+
+// Header: hides the small name while the big one is on screen, and shrinks
+// from Selected Work down. Also the "more" switch in the phone intro.
+(() => {
+  const header = document.getElementById("site-header");
+  const title = document.querySelector(".hero__title");
+  const work = document.getElementById("work");
+  if (header && title && work) {
+    let queued = false;
+    const update = () => {
+      queued = false;
+      const edge = header.offsetHeight;
+      header.classList.toggle("site-header--top", title.getBoundingClientRect().bottom > edge);
+      // 80px early, so the switch never flickers as the bar itself changes height.
+      header.classList.toggle("site-header--mini", work.getBoundingClientRect().top < 80);
+    };
+    const queue = () => {
+      if (!queued) requestAnimationFrame(update);
+      queued = true;
+    };
+    addEventListener("scroll", queue, { passive: true });
+    addEventListener("resize", queue);
+    update();
+  }
+
+  const more = document.getElementById("hero-more");
+  more?.addEventListener("click", () => {
+    const open = more.parentElement.classList.toggle("hero__tagline--open");
+    more.textContent = open ? "[ less ]" : "[ more ]";
+    more.setAttribute("aria-expanded", String(open));
+  });
+})();
