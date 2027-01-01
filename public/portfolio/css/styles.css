@@ -338,50 +338,65 @@ ul {
 .credibility__inner {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 36px;
 }
 
-.credibility__award {
+.credibility__label {
   display: flex;
   align-items: center;
-  gap: 14px;
-}
-
-.credibility__award-image {
-  width: 56px;
-  height: 56px;
-  object-fit: cover;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong);
-}
-
-.credibility__award-name {
-  margin: 0;
+  gap: 16px;
+  margin: 0 0 20px;
+  font-size: 0.78rem;
   font-weight: 700;
-  font-size: 0.95rem;
-}
-
-.credibility__award-secondary {
-  margin: 2px 0 0;
-  font-size: 0.72rem;
-  color: var(--muted-dim);
-}
-
-.credibility__award-link {
-  display: inline-block;
-  margin-top: 6px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.credibility__clients-label {
-  margin: 0 0 10px;
-  font-size: 0.7rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted-dim);
+  color: #333;
+}
+/* Thin line running out from both sides of the centered label. */
+.credibility__label::before,
+.credibility__label::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #fff;
+}
+
+.awards {
+  display: flex;
+  justify-content: center;
+  gap: 24px 88px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.award { display: flex; align-items: center; gap: 24px; }
+.award__cutout {
+  width: auto;
+  height: 168px;
+  filter: drop-shadow(0 14px 12px rgba(0, 0, 0, 0.28));
+  animation: award-float 5s ease-in-out infinite alternate;
+}
+.award__cutout--2 { height: 150px; animation-duration: 6s; animation-delay: -2.5s; }
+@keyframes award-float {
+  from { transform: translateY(5px) rotate(-2deg); }
+  to { transform: translateY(-5px) rotate(2deg); }
+}
+.award__text p { margin: 0; }
+.award__name { font-weight: 700; font-size: 1.05rem; }
+.award__note { font-size: 0.88rem; }
+.award__detail { font-size: 0.78rem; color: #555; }
+.award__link { display: inline-block; margin-top: 8px; font-size: 0.78rem; font-weight: 700; color: #111; text-underline-offset: 4px; }
+@media (max-width: 760px) {
+  .awards { gap: 16px; }
+  .award { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: flex-start; gap: 16px; text-align: center; }
+  .award__cutout { height: 150px; }
+  .award__cutout--2 { height: 132px; margin-block: 9px; }
+  .award__name { font-size: 0.92rem; }
+  .award__note { font-size: 0.8rem; }
+  .award__detail { font-size: 0.72rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .award__cutout { animation: none; }
 }
 
 /* ---------- FILTERS ---------- */
@@ -1089,9 +1104,13 @@ button, input, select, textarea { font-family: inherit; }
   src: url("/portfolio/fonts/anton.woff2") format("woff2");
   font-display: swap;
 }
-.credibility__clients { min-width: 0; }
-.credibility__clients-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
-.credibility__clients-label { margin: 0; color: #444; }
+.credibility__clients { min-width: 0; text-align: center; }
+#clients-toggle { margin-top: 12px; }
+.work .section-head { text-align: center; }
+.work .section-head__sub { margin-inline: auto; text-wrap: balance; }
+.award__text p { text-wrap: balance; }
+@media (min-width: 1100px) { .work .filter-tab { padding-inline: 13px; } }
+.work .filters { justify-content: safe center; }
 .text-btn { border: 0; background: none; padding: 4px 0; font-size: 0.75rem; color: #444; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
 .client-carousel {
   overflow: hidden;

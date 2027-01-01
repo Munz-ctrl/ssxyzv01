@@ -29,28 +29,26 @@ function renderCredibility() {
       : `<li class="client-tile client-tile--text"><span class="client-tile__stack" aria-label="${escapeHtml(c.name)}" role="text">${c.lines.map((l) => `<span aria-hidden="true">${escapeHtml(l)}</span>`).join("")}</span></li>`;
   const clientItems = clients.map(tile).join("\n              ");
 
-  const secondary = siteMeta.secondaryAward
-    ? `<p class="credibility__award-secondary">${escapeHtml(siteMeta.secondaryAward.name)} &middot; ${escapeHtml(siteMeta.secondaryAward.note)}</p>`
-    : "";
+  const award = (a, i) => `<li class="award">
+              <img class="award__cutout award__cutout--${i + 1}" src="${escapeHtml(a.image)}" alt="${escapeHtml(a.imageAlt)}" width="${a.width}" height="${a.height}" />
+              <div class="award__text">
+                <p class="award__name">${escapeHtml(a.name)}</p>
+                <p class="award__note">${escapeHtml(a.note)}</p>
+                <p class="award__detail">${escapeHtml(a.detail)}</p>${
+                  a.url ? `
+                <a class="award__link" href="${escapeHtml(a.url)}" target="_blank" rel="noopener">View on clios.com &rarr;</a>` : ""
+                }
+              </div>
+            </li>`;
 
-  const awardName = `${escapeHtml(siteMeta.award.name)} &middot; ${escapeHtml(siteMeta.award.note)}`;
-  const awardLink = siteMeta.award.url
-    ? `<a class="credibility__award-link" href="${escapeHtml(siteMeta.award.url)}" target="_blank" rel="noopener">View on clios.com &rarr;</a>`
-    : "";
-
-  return `<div class="credibility__award">
-          <img src="${siteMeta.award.badgeImage}" alt="${escapeHtml(siteMeta.award.name)} winner" loading="lazy" width="300" height="300" class="credibility__award-image" />
-          <div>
-            <p class="credibility__award-name">${awardName}</p>
-            ${secondary}
-            ${awardLink}
-          </div>
+  return `<div class="credibility__awards">
+          <h2 class="credibility__label">Awards</h2>
+          <ul class="awards">
+            ${siteMeta.awards.map(award).join("\n            ")}
+          </ul>
         </div>
         <div class="credibility__clients">
-          <div class="credibility__clients-head">
-            <p class="credibility__clients-label">Selected clients</p>
-            <button type="button" class="text-btn" id="clients-toggle" aria-pressed="false">pause</button>
-          </div>
+          <h2 class="credibility__label">Selected clients</h2>
           <!-- Two identical sets: the loop slides exactly one set width. -->
           <div class="client-carousel" id="client-carousel">
             <div class="client-carousel__track">
@@ -62,6 +60,7 @@ function renderCredibility() {
             </ul>
             </div>
           </div>
+          <button type="button" class="text-btn" id="clients-toggle" aria-pressed="false">pause</button>
         </div>`;
 }
 

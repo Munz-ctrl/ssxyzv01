@@ -103,19 +103,28 @@ export const siteMeta = {
   linkedin: "https://www.linkedin.com/in/munzir-mukhtar-85ab47363",
   // Master copies of all resume versions live in the "Munzir Mukhtar Resumes" doc.
   resume: MEDIA + "Munzir-Mukhtar-Resume.pdf",
-  award: {
-    name: "Clio Award",
-    note: "Winner 2026, Music / Branded Content",
-    badgeImage: MEDIA + "clio-1.png",
-    heroImage: MEDIA + "clio-2.png",
-    url: "https://clios.com/winners-gallery/details/198821",
-  },
-  // Separate accolade: the "2026 Official Honoree" certificate visible in
-  // clio-1.png is from The Webby Awards, not the Clios.
-  secondaryAward: {
-    name: "The Webby Awards",
-    note: "2026 Official Honoree",
-  },
+  // Floating cut-outs, both from media/clio-1.png.
+  awards: [
+    {
+      name: "Clio Award",
+      note: "Winner 2026",
+      detail: "Music / Branded Content",
+      image: MEDIA + "award-clio.webp",
+      imageAlt: "Clio Award statue",
+      width: 206,
+      height: 576,
+      url: "https://clios.com/winners-gallery/details/198821",
+    },
+    {
+      name: "The Webby Awards",
+      note: "Official Honoree 2026",
+      detail: "Advertising, Media and PR",
+      image: MEDIA + "award-webby.webp",
+      imageAlt: "Framed 2026 Webby Awards Official Honoree certificate",
+      width: 450,
+      height: 578,
+    },
+  ],
 };
 
 // Client carousel. Every tile is the same size. `logo` shows the mark with the
@@ -203,13 +212,13 @@ export const caseStudies = [
     title: "Lil Uzi Vert: Mixed Reality UFO Activation",
     client: "Lil Uzi Vert / Atlantic Records",
     year: 2024,
-    role: "Creative Lead",
+    role: "Concept and Creative Lead",
     brief:
       "Bring the alien world of Eternal Atake 2 into New York for the album rollout, as a UFO moment fans and press could experience and share.",
     challenge: null,
     concept: null,
     execution:
-      "As Creative Lead, led the concept, directed the shoot and ran the CGI and VFX pipeline, from the UFO design through to the final mixed reality footage released for the rollout.",
+      "Came up with the idea and, once the client approved it, led it to release as Creative Lead: directed the shoot and ran the CGI and VFX pipeline, from the UFO design through to the final mixed reality footage.",
     result:
       "Won a 2026 Clio Award (Music / Branded Content) and was covered by outlets including Complex and The New Yorker.",
     reach: [
@@ -301,11 +310,12 @@ export const caseStudies = [
     title: "Tyler, the Creator: Empire State CGI Moment",
     client: "Tyler, the Creator",
     year: 2025,
-    role: "CGI Director",
+    role: "Concept and CGI Director",
     brief: "Direct a full CGI short around the Empire State Building for the rollout of Tyler, the Creator's DON'T TAP THE GLASS.",
     challenge: null,
     concept: null,
-    execution: null,
+    execution:
+      "Came up with the idea and, once the client approved it, directed and delivered the CGI short.",
     result: "Shared by the official Empire State Building account.",
     reach: [],
     credits: null,
@@ -333,7 +343,7 @@ export const caseStudies = [
     concept:
       "Treat the drop like an open-world game. An airport tray becomes the menu, you pick a city, and the camera lands in an isometric build of the Daily Paper New York store.",
     execution:
-      "Came up with the concept and built it in 3D: the caps, the tray menu, the street and the storefront, then animated the full loop.",
+      "Came up with the concept and, once the client approved it, built it in 3D: the caps, the tray menu, the street and the storefront, then animated the full loop.",
     result: "Released by Daily Paper for the November 2024 launch.",
     reach: [],
     credits: null,
@@ -352,13 +362,13 @@ export const caseStudies = [
     title: "Teezo Touchdown: Sticky Note World",
     client: "Teezo Touchdown / RCA Records",
     year: 2023,
-    role: "3D Artist, CGI and Mixed Reality",
+    role: "Concept, 3D, CGI and Mixed Reality",
     brief:
       "Take the sticky note, Teezo's handwritten calling card, and blow it up for his album release and the Spend the Night tour.",
     challenge: null,
     concept: null,
     execution:
-      "Built a tour bus covered in sticky notes with the tour name molded into the tires, drove it through a night freeway and central London in CGI, composited a giant note onto the bridge in DUMBO, and modeled an isometric corner store and gas station.",
+      "Came up with the sticky note tour bus and, once the client approved it, built it in CGI: notes over every panel, the tour name molded into the tires, then out on a night freeway and through central London. Also composited a giant note onto the bridge in DUMBO, and modeled an isometric corner store and gas station.",
     result: null,
     reach: [],
     credits: null,
